@@ -465,7 +465,7 @@
           <label for="toolSerial">Serial Number</label>
           <div style="display:flex; gap:6px;">
             <input id="toolSerial" type="text" placeholder="Scan photo or type serial" style="flex:1;" />
-            <button type="button" id="scanSerialBtn" title="Scan serial number from photo using Gemini">AI Scan</button>
+            <button type="button" id="scanSerialBtn" title="Take a photo and extract tool details using Gemini">Take photo + AI Scan</button>
           </div>
           <span class="status-msg" id="scanStatus"></span>
         </div>
@@ -485,7 +485,7 @@
             <button type="button" class="primary" id="takePhotoBtn">Take or choose photo</button>
             <button type="button" id="removePhotoBtn" hidden>Remove photo</button>
           </div>
-          <small class="photo-help">On a phone, this opens the camera or photo picker. The picture is saved with the tool when you tap Save Tool.</small>
+          <small class="photo-help">The photo is saved with the tool. With a Gemini key configured, AI Scan fills in the tool details from the photo.</small>
           <img id="photoPreview" class="photo-preview" alt="Tool preview" />
         </div>
       </div>
@@ -1155,7 +1155,8 @@
       els.photoPreview.src = currentPhotoDataUrl;
       els.photoPreview.style.display = 'block';
       els.removePhotoBtn.hidden = false;
-      els.scanStatus.textContent = 'Photo ready. Save the tool to add it to your inventory.';
+      els.scanStatus.textContent = 'Photo ready. Reading tool details...';
+      await scanToolPhoto();
     } catch (error) {
       els.scanStatus.textContent = `Could not read image: ${error.message}`;
     }
@@ -1207,17 +1208,15 @@
     gpsAddressResolved = false;
   });
 
-  els.scanSerialBtn.addEventListener('click', async () => {
+  async function scanToolPhoto() {
     const apiKey = (localStorage.getItem(API_KEY_STORAGE) || '').trim();
     if (!apiKey) {
-      els.scanStatus.textContent = 'Add a Gemini API key in Settings to use AI Scan.';
-      return;
+      els.scanStatus.textContent = 'Photo ready to save. Add a Gemini API key in Settings to fill tool details automatically.';
+      return false;
     }
-    if (!currentPhotoDataUrl) {
-      els.scanStatus.textContent = 'Select or capture a photo of the serial plate first.';
-      return;
-    }
-    els.scanStatus.textContent = 'Scanning serial number...';
+    if (!currentPhotoDataUrl) return false;
+
+    els.scanStatus.textContent = 'AI is reading the tool photo...';
     els.scanSerialBtn.disabled = true;
     try {
       const base64 = currentPhotoDataUrl.split(',')[1];
@@ -1229,27 +1228,57 @@
           body: JSON.stringify({
             contents: [{
               parts: [
-                { text: 'Extract only the primary tool or equipment serial number shown in this image. Reply with just the serial number string, or NONE if no serial number is visible.' },
+                { text: 'Read the tool or equipment in this image. Return only a JSON object with these string fields: name (brand and model or tool name), category (choose exactly one of "Power Tools", "Cordless / Battery", "Hand Tools & Framing", "Concrete & Masonry", "Lasers & Measuring", "Other"), serial (serial number only), and notes (other clearly visible useful model/spec details). Use an empty string when a value cannot be read. Do not guess or include markdown.' },
                 { inlineData: { mimeType: 'image/jpeg', data: base64 } }
               ]
-            }]
+            }],
+            generationConfig: { responseMimeType: 'application/json' }
           })
         }
       );
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      if (!resp.ok) {
+        const errorBody = await resp.json().catch(() => null);
+        throw new Error(errorBody?.error?.message || `Gemini request failed (HTTP ${resp.status}).`);
+      }
       const data = await resp.json();
       const text = (data.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
-      if (!text || text.toUpperCase() === 'NONE') {
-        els.scanStatus.textContent = 'No serial detected; enter manually.';
-      } else {
-        els.toolSerial.value = text.replace(/^["']|["']$/g, '');
-        els.scanStatus.textContent = 'Serial scanned.';
+      const details = JSON.parse(text);
+      const validCategories = Array.from(els.toolCategory.options, option => option.value);
+      let foundDetails = false;
+      if (typeof details.name === 'string' && details.name.trim()) {
+        els.toolName.value = details.name.trim();
+        foundDetails = true;
       }
+      if (typeof details.category === 'string' && validCategories.includes(details.category.trim())) {
+        els.toolCategory.value = details.category.trim();
+        foundDetails = true;
+      }
+      if (typeof details.serial === 'string' && details.serial.trim()) {
+        els.toolSerial.value = details.serial.trim();
+        foundDetails = true;
+      }
+      if (typeof details.notes === 'string' && details.notes.trim()) {
+        els.toolNotes.value = details.notes.trim();
+        foundDetails = true;
+      }
+      els.scanStatus.textContent = foundDetails
+        ? 'Tool details filled in. Review them, then tap Save Tool to add everything to your inventory.'
+        : 'No tool details could be read. Enter them manually; the photo is ready to save.';
+      return foundDetails;
     } catch (err) {
-      els.scanStatus.textContent = `Scan failed (${err.message}). Enter manually.`;
+      els.scanStatus.textContent = `AI scan failed: ${err.message} The photo is ready to save; enter details manually.`;
+      return false;
     } finally {
       els.scanSerialBtn.disabled = false;
     }
+  }
+
+  els.scanSerialBtn.addEventListener('click', () => {
+    if (!(localStorage.getItem(API_KEY_STORAGE) || '').trim()) {
+      els.scanStatus.textContent = 'Add a Gemini API key in Settings before using Take photo + AI Scan.';
+      return;
+    }
+    els.toolPhoto.click();
   });
 
   function resetForm() {
