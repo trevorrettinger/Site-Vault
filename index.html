@@ -475,7 +475,7 @@
             <input id="toolLocation" type="text" placeholder="Site address or coordinates" style="flex:1;" />
             <button type="button" id="gpsBtn" title="Get GPS coordinates and look up the address">GPS + Address</button>
           </div>
-          <small class="photo-help">If a Google Maps key is saved, tapping GPS sends your coordinates to Google to look up an address. Coordinates are kept with the address.</small>
+          <small class="photo-help">Enter a jobsite address manually, or tap GPS + Address to look it up and save it with the tool. Coordinates are kept with the address.</small>
           <span class="status-msg" id="gpsStatus"></span>
         </div>
         <div class="field">
@@ -654,6 +654,7 @@
   let isSignUpMode = false;
   let currentPhotoDataUrl = '';
   let photoRemoved = false;
+  let gpsAddressResolved = false;
   let deferredInstallPrompt = null;
   let googleMapsLoader = null;
 
@@ -1176,6 +1177,7 @@
       els.gpsStatus.textContent = 'Geolocation not supported on this device.';
       return;
     }
+    gpsAddressResolved = false;
     els.gpsStatus.textContent = 'Getting GPS...';
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
@@ -1189,7 +1191,8 @@
         try {
           const address = await reverseGeocode(latitude, longitude);
           els.toolLocation.value = `${address} (${lat}, ${lon})`;
-          els.gpsStatus.textContent = `Address found (GPS accuracy ±${acc}m).`;
+          gpsAddressResolved = true;
+          els.gpsStatus.textContent = `Address found (GPS accuracy ±${acc}m). Tap Save Tool to save it with this jobsite.`;
         } catch (error) {
           els.gpsStatus.textContent = `${error.message} Coordinates were kept.`;
         }
@@ -1199,6 +1202,9 @@
       },
       { enableHighAccuracy: true, timeout: 10000 }
     );
+  });
+  els.toolLocation.addEventListener('input', () => {
+    gpsAddressResolved = false;
   });
 
   els.scanSerialBtn.addEventListener('click', async () => {
@@ -1255,6 +1261,7 @@
     els.cancelEditBtn.style.display = 'none';
     currentPhotoDataUrl = '';
     photoRemoved = false;
+    gpsAddressResolved = false;
     els.toolPhoto.value = '';
     els.photoPreview.src = '';
     els.photoPreview.style.display = 'none';
@@ -1296,8 +1303,9 @@
         tools.unshift(savedTool);
       }
       render();
+      const successMessage = gpsAddressResolved ? 'Tool and jobsite address saved.' : 'Tool saved.';
       resetForm();
-      showMessage(els.appMessage, 'Tool saved.', 'success');
+      showMessage(els.appMessage, successMessage, 'success');
     } catch (error) {
       showMessage(els.appMessage, `Could not save tool: ${error.message}`, 'error');
     } finally {
