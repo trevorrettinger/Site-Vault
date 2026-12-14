@@ -62,7 +62,37 @@
   }
   .brand h1 { font-size: 18px; font-weight: 700; letter-spacing: -0.02em; }
   .brand small { display: block; font-size: 11px; color: var(--muted); }
-  .header-actions { display: flex; gap: 8px; }
+  .header-actions { display: flex; align-items: center; gap: 8px; }
+  .header-menu { position: relative; }
+  .header-menu summary {
+    list-style: none;
+    background: var(--surface-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 8px 12px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .header-menu summary::-webkit-details-marker { display: none; }
+  .header-menu summary::after { content: " ▾"; }
+  .header-menu[open] summary { border-color: var(--accent); }
+  .header-menu-items {
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    z-index: 30;
+    display: grid;
+    gap: 6px;
+    min-width: 168px;
+    padding: 8px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
+  }
+  .header-menu-items button { width: 100%; justify-content: flex-start; }
   button, .btn {
     background: var(--surface-2);
     color: var(--text);
@@ -348,10 +378,15 @@
   </div>
   <div class="header-actions">
     <span id="userLabel" class="user-label"></span>
-    <button id="installAppHeaderBtn" type="button">Install app</button>
-    <button id="exportBtn" title="Export CSV">Export CSV</button>
-    <button id="settingsBtn" title="Settings">Settings</button>
-    <button id="signOutBtn" type="button">Sign out</button>
+    <details class="header-menu" id="headerMenu">
+      <summary aria-label="Open app menu">Menu</summary>
+      <div class="header-menu-items">
+        <button id="installAppHeaderBtn" type="button">Install app</button>
+        <button id="exportBtn" type="button">Export CSV</button>
+        <button id="settingsBtn" type="button">Settings</button>
+        <button id="signOutBtn" type="button">Sign out</button>
+      </div>
+    </details>
   </div>
 </header>
 <div id="appMessage" class="app-message" role="status" aria-live="polite" hidden></div>
@@ -546,6 +581,7 @@
     authModeToggle: document.getElementById('authModeToggle'),
     installAppBtn: document.getElementById('installAppBtn'),
     installAppHeaderBtn: document.getElementById('installAppHeaderBtn'),
+    headerMenu: document.getElementById('headerMenu'),
     appShell: document.getElementById('appShell'),
     appMessage: document.getElementById('appMessage'),
     userLabel: document.getElementById('userLabel'),
@@ -850,6 +886,9 @@
   }
 
   els.authModeToggle.addEventListener('click', () => setAuthMode(!isSignUpMode));
+  els.headerMenu.addEventListener('click', event => {
+    if (event.target.closest('button')) els.headerMenu.open = false;
+  });
   els.installAppBtn.addEventListener('click', openInstallOptions);
   els.installAppHeaderBtn.addEventListener('click', openInstallOptions);
   els.installFromSettingsBtn.addEventListener('click', openInstallOptions);
