@@ -1,0 +1,4 @@
+project_id = "igmperhujgioayikqfd"
+
+[functions.admin-users]
+verify_jwt = true

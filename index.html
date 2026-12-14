@@ -275,6 +275,22 @@
   .app-message.error { color: #fca5a5; }
   .app-message.success { color: #6ee7b7; }
   .local-import p { margin-bottom: 10px; }
+  .admin-panel { max-width: 820px; margin: 16px auto; }
+  .admin-users { display: grid; gap: 8px; margin-top: 12px; }
+  .admin-user {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px;
+    background: var(--bg);
+    border: 1px solid var(--surface-2);
+    border-radius: 8px;
+  }
+  .admin-message { min-height: 1.5em; margin-top: 8px; color: #fca5a5; font-size: 13px; }
+  .admin-message.success { color: #6ee7b7; }
+  .tool-owner-field { min-width: 220px; }
+  .tool-owner { font-size: 12px; color: var(--muted); margin-top: 4px; }
   [hidden] { display: none !important; }
   @media (max-width: 520px) {
     .tool-item { grid-template-columns: 1fr; }
@@ -340,6 +356,21 @@
     <button id="dismissImportBtn" type="button">Not now</button>
   </div>
 </section>
+<section id="adminPanel" class="card admin-panel" aria-label="Administration" hidden>
+  <h2>Administration</h2>
+  <p>Invite users or remove accounts and their inventory.</p>
+  <form id="adminInviteForm" class="form-grid">
+    <div class="field">
+      <label for="inviteEmail">Invite by email</label>
+      <input id="inviteEmail" type="email" autocomplete="email" required />
+    </div>
+    <div class="field" style="justify-content:flex-end;">
+      <button id="inviteUserBtn" type="submit" class="primary">Send invite</button>
+    </div>
+  </form>
+  <div id="adminMessage" class="admin-message" role="status" aria-live="polite"></div>
+  <div id="adminUsers" class="admin-users"></div>
+</section>
 
 <main>
   <section class="stats" aria-label="Inventory summary">
@@ -384,6 +415,10 @@
             <option value="service">In Service</option>
             <option value="missing">Missing / Stolen</option>
           </select>
+        </div>
+        <div id="toolOwnerField" class="field tool-owner-field" hidden>
+          <label for="toolOwner">Inventory owner</label>
+          <select id="toolOwner"></select>
         </div>
         <div class="field">
           <label for="toolSerial">Serial Number</label>
@@ -436,6 +471,9 @@
       <option value="Lasers & Measuring">Lasers &amp; Measuring</option>
       <option value="Other">Other</option>
     </select>
+    <select id="filterOwner" aria-label="Filter by account" hidden>
+      <option value="all">All Accounts</option>
+    </select>
   </section>
 
   <section id="toolList" class="tool-list" aria-live="polite"></section>
@@ -483,6 +521,12 @@
     appMessage: document.getElementById('appMessage'),
     userLabel: document.getElementById('userLabel'),
     signOutBtn: document.getElementById('signOutBtn'),
+    adminPanel: document.getElementById('adminPanel'),
+    adminInviteForm: document.getElementById('adminInviteForm'),
+    inviteEmail: document.getElementById('inviteEmail'),
+    inviteUserBtn: document.getElementById('inviteUserBtn'),
+    adminMessage: document.getElementById('adminMessage'),
+    adminUsers: document.getElementById('adminUsers'),
     localImportPanel: document.getElementById('localImportPanel'),
     localImportText: document.getElementById('localImportText'),
     importLocalBtn: document.getElementById('importLocalBtn'),
@@ -508,6 +552,9 @@
     searchInput: document.getElementById('searchInput'),
     filterStatus: document.getElementById('filterStatus'),
     filterCategory: document.getElementById('filterCategory'),
+    filterOwner: document.getElementById('filterOwner'),
+    toolOwnerField: document.getElementById('toolOwnerField'),
+    toolOwner: document.getElementById('toolOwner'),
     toolList: document.getElementById('toolList'),
     statTotal: document.getElementById('statTotal'),
     statActive: document.getElementById('statActive'),
@@ -521,6 +568,7 @@
   };
 
   let tools = [];
+  let profiles = [];
   let currentUser = null;
   let isSignUpMode = false;
   let currentPhotoDataUrl = '';
@@ -541,9 +589,14 @@
     return legacyTools;
   }
 
+  function isAdmin() {
+    return currentUser?.app_metadata?.role === 'admin';
+  }
+
   function mapToolRow(row) {
     return {
       id: row.id,
+      userId: row.user_id,
       name: row.name,
       category: row.category,
       status: row.status,
@@ -558,7 +611,7 @@
   function toDatabaseRow(tool) {
     return {
       id: tool.id,
-      user_id: currentUser.id,
+      user_id: tool.userId || currentUser.id,
       name: tool.name,
       category: tool.category,
       status: tool.status,
@@ -570,10 +623,68 @@
     };
   }
 
+  function showAdminMessage(message, kind = '') {
+    els.adminMessage.textContent = message;
+    els.adminMessage.className = `admin-message${kind ? ` ${kind}` : ''}`;
+    els.adminMessage.hidden = !message;
+  }
+
+  function populateOwnerSelectors() {
+    const filterValue = els.filterOwner.value || 'all';
+    const ownerValue = els.toolOwner.value || currentUser.id;
+    els.filterOwner.replaceChildren(new Option('All Accounts', 'all'));
+    els.toolOwner.replaceChildren();
+
+    profiles.forEach(profile => {
+      const ownerOption = new Option(profile.email || 'Account', profile.user_id);
+      els.toolOwner.add(ownerOption);
+      els.filterOwner.add(new Option(profile.email || 'Account', profile.user_id));
+    });
+
+    if (!profiles.some(profile => profile.user_id === currentUser.id)) {
+      els.toolOwner.add(new Option(currentUser.email || 'My inventory', currentUser.id));
+    }
+    els.toolOwner.value = profiles.some(profile => profile.user_id === ownerValue)
+      ? ownerValue
+      : currentUser.id;
+    els.filterOwner.value = profiles.some(profile => profile.user_id === filterValue)
+      ? filterValue
+      : 'all';
+  }
+
+  function renderAdminUsers() {
+    if (!profiles.length) {
+      els.adminUsers.innerHTML = '<div class="empty">No accounts found.</div>';
+      return;
+    }
+    els.adminUsers.innerHTML = profiles.map(profile => {
+      const isCurrentUser = profile.user_id === currentUser.id;
+      return `
+        <div class="admin-user">
+          <span>${escapeHtml(profile.email || 'Account')}${isCurrentUser ? ' (you)' : ''}</span>
+          ${isCurrentUser
+            ? '<strong>Admin</strong>'
+            : `<button type="button" class="danger remove-user-btn" data-user-id="${escapeHtml(profile.user_id)}">Remove account</button>`}
+        </div>
+      `;
+    }).join('');
+  }
+
+  async function loadAdminProfiles() {
+    const { data, error } = await supabaseClient
+      .from('profiles')
+      .select('user_id, email, created_at')
+      .order('email');
+    if (error) throw error;
+    profiles = data;
+    populateOwnerSelectors();
+    renderAdminUsers();
+  }
+
   async function loadCloudTools() {
     const { data, error } = await supabaseClient
       .from('tools')
-      .select('id, name, category, status, serial, location, notes, photo, updated_at')
+      .select('id, user_id, name, category, status, serial, location, notes, photo, updated_at')
       .order('updated_at', { ascending: false });
     if (error) throw error;
 
@@ -585,7 +696,7 @@
     const { data, error } = await supabaseClient
       .from('tools')
       .upsert(toDatabaseRow(tool), { onConflict: 'user_id,id' })
-      .select('id, name, category, status, serial, location, notes, photo, updated_at')
+      .select('id, user_id, name, category, status, serial, location, notes, photo, updated_at')
       .single();
     if (error) throw error;
     return mapToolRow(data);
@@ -616,8 +727,14 @@
     els.authView.hidden = true;
     els.appShell.hidden = false;
     els.userLabel.textContent = user.email || '';
+    const admin = isAdmin();
+    els.adminPanel.hidden = !admin;
+    els.toolOwnerField.hidden = !admin;
+    els.filterOwner.hidden = !admin;
     showMessage(els.appMessage, '');
     try {
+      if (admin) await loadAdminProfiles();
+      else profiles = [];
       await loadCloudTools();
       try {
         const localTools = readLegacyTools();
@@ -712,8 +829,12 @@
       if (error) throw error;
       currentUser = null;
       tools = [];
+      profiles = [];
       els.appShell.hidden = true;
       els.authView.hidden = false;
+      els.adminPanel.hidden = true;
+      els.toolOwnerField.hidden = true;
+      els.filterOwner.hidden = true;
       els.authPassword.value = '';
       els.authPassword.type = 'password';
       els.authPasswordToggle.textContent = 'Show';
@@ -757,6 +878,48 @@
     }
   });
   els.dismissImportBtn.addEventListener('click', () => { els.localImportPanel.hidden = true; });
+
+  els.adminInviteForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const email = els.inviteEmail.value.trim();
+    els.inviteUserBtn.disabled = true;
+    showAdminMessage('');
+    try {
+      const { error } = await supabaseClient.functions.invoke('admin-users', {
+        body: { action: 'invite', email }
+      });
+      if (error) throw error;
+      els.inviteEmail.value = '';
+      await loadAdminProfiles();
+      showAdminMessage(`Invitation sent to ${email}.`, 'success');
+    } catch (error) {
+      showAdminMessage(`Could not invite account: ${error.message}`);
+    } finally {
+      els.inviteUserBtn.disabled = false;
+    }
+  });
+
+  els.adminUsers.addEventListener('click', async (event) => {
+    const button = event.target.closest('.remove-user-btn');
+    if (!button) return;
+    const profile = profiles.find(item => item.user_id === button.dataset.userId);
+    if (!profile || !window.confirm(`Remove ${profile.email} and delete their inventory? This cannot be undone.`)) return;
+
+    button.disabled = true;
+    showAdminMessage('');
+    try {
+      const { error } = await supabaseClient.functions.invoke('admin-users', {
+        body: { action: 'delete', userId: profile.user_id }
+      });
+      if (error) throw error;
+      await loadAdminProfiles();
+      await loadCloudTools();
+      showAdminMessage(`Removed ${profile.email} and their inventory.`, 'success');
+    } catch (error) {
+      showAdminMessage(`Could not remove account: ${error.message}`);
+      button.disabled = false;
+    }
+  });
 
   function escapeHtml(str) {
     return String(str || '').replace(/[&<>"']/g, m => ({
@@ -875,6 +1038,7 @@
 
   function resetForm() {
     els.toolForm.reset();
+    if (currentUser) els.toolOwner.value = currentUser.id;
     els.editId.value = '';
     els.formHeading.textContent = 'Log Tool';
     els.saveToolBtn.textContent = 'Save Tool';
@@ -899,6 +1063,7 @@
 
     const record = {
       id: existingId || ('tool_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7)),
+      userId: isAdmin() ? (els.toolOwner.value || existingItem?.userId || currentUser.id) : currentUser.id,
       name,
       category: els.toolCategory.value,
       status: els.toolStatus.value,
@@ -931,6 +1096,7 @@
     const q = els.searchInput.value.trim().toLowerCase();
     const statusFilter = els.filterStatus.value;
     const catFilter = els.filterCategory.value;
+    const ownerFilter = els.filterOwner.value;
 
     const total = tools.length;
     const active = tools.filter(t => t.status === 'active').length;
@@ -943,6 +1109,7 @@
     const filtered = tools.filter(t => {
       if (statusFilter !== 'all' && t.status !== statusFilter) return false;
       if (catFilter !== 'all' && t.category !== catFilter) return false;
+      if (isAdmin() && ownerFilter !== 'all' && t.userId !== ownerFilter) return false;
       if (!q) return true;
       return [t.name, t.category, t.serial, t.location, t.notes]
         .some(v => (v || '').toLowerCase().includes(q));
@@ -955,10 +1122,17 @@
 
     els.toolList.innerHTML = filtered.map(t => {
       const statusLabel = t.status === 'active' ? 'On Site' : (t.status === 'service' ? 'In Service' : 'Missing');
-      const thumb = t.photo
-        ? `<img class="tool-thumb" src="${t.photo}" alt="${escapeHtml(t.name)}" />`
+      const photoSrc = typeof t.photo === 'string'
+        && /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/i.test(t.photo)
+        ? t.photo
+        : '';
+      const thumb = photoSrc
+        ? `<img class="tool-thumb" src="${photoSrc}" alt="${escapeHtml(t.name)}" />`
         : `<div class="tool-thumb">No Photo</div>`;
       const when = t.updatedAt ? new Date(t.updatedAt).toLocaleString() : '';
+      const ownerEmail = isAdmin()
+        ? profiles.find(profile => profile.user_id === t.userId)?.email
+        : '';
       return `
         <article class="tool-item" data-id="${escapeHtml(t.id)}">
           ${thumb}
@@ -974,6 +1148,7 @@
             </div>
             ${t.notes ? `<div class="meta">${escapeHtml(t.notes)}</div>` : ''}
             <div class="meta">Updated: ${escapeHtml(when)}</div>
+            ${ownerEmail ? `<div class="tool-owner">Owner: ${escapeHtml(ownerEmail)}</div>` : ''}
             <div class="row-actions">
               <button type="button" class="edit-btn">Edit</button>
               <button type="button" class="danger del-btn">Delete</button>
@@ -995,7 +1170,7 @@
       const deleteButton = e.target;
       deleteButton.disabled = true;
       try {
-        const { error } = await supabaseClient.from('tools').delete().eq('id', id);
+        const { error } = await supabaseClient.from('tools').delete().eq('id', id).eq('user_id', item.userId);
         if (error) throw error;
         tools = tools.filter(t => t.id !== id);
         render();
@@ -1015,6 +1190,7 @@
       els.toolSerial.value = item.serial || '';
       els.toolLocation.value = item.location || '';
       els.toolNotes.value = item.notes || '';
+      if (isAdmin()) els.toolOwner.value = item.userId || currentUser.id;
       currentPhotoDataUrl = item.photo || '';
       if (currentPhotoDataUrl) {
         els.photoPreview.src = currentPhotoDataUrl;
@@ -1026,7 +1202,7 @@
     }
   });
 
-  [els.searchInput, els.filterStatus, els.filterCategory].forEach(el => {
+  [els.searchInput, els.filterStatus, els.filterCategory, els.filterOwner].forEach(el => {
     el.addEventListener('input', render);
     el.addEventListener('change', render);
   });
