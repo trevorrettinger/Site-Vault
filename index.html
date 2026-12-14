@@ -503,7 +503,8 @@
     <h2 id="installTitle" style="margin-bottom:10px;">Download Jobsite ToolVault</h2>
     <p id="installStatus">Install the app on your phone for quick access from your home screen.</p>
     <ol class="install-steps">
-      <li><strong>Android:</strong> use Chrome and tap “Install app” if it appears, or open the ⋮ menu and choose “Install app” or “Add to Home screen.”</li>
+      <li><strong>Android Chrome:</strong> open the ⋮ menu and choose “Install app” or “Add to Home screen.”</li>
+      <li><strong>Android Brave:</strong> open the ⋮ menu and choose “Add to Home screen” or “Install app,” if shown.</li>
       <li><strong>iPhone or iPad:</strong> open this page in Safari, tap Share, choose “Add to Home Screen,” then tap Add.</li>
     </ol>
     <div class="row-actions" style="justify-content:flex-end;">
@@ -606,7 +607,7 @@
     els.installStatus.textContent = installed
       ? 'Jobsite ToolVault is already installed on this device.'
       : android
-        ? 'Android: open Chrome, tap the ⋮ menu, then choose “Install app” or “Add to Home screen.”'
+        ? 'Android: in Chrome or Brave, open the ⋮ menu and choose “Install app” or “Add to Home screen.”'
         : 'Install the app on your phone for quick access from your home screen.';
     els.installNowBtn.hidden = !deferredInstallPrompt || installed;
     els.installModal.classList.add('open');
