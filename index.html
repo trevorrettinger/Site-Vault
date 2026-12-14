@@ -475,7 +475,7 @@
             <input id="toolLocation" type="text" placeholder="Site address or coordinates" style="flex:1;" />
             <button type="button" id="gpsBtn" title="Get GPS coordinates and look up the address">GPS + Address</button>
           </div>
-          <small class="photo-help">Enter a jobsite address manually, or tap GPS + Address to look it up and save it with the tool. Coordinates are kept with the address.</small>
+          <small class="photo-help">GPS + Address sends coordinates to Google for lookup. Mobile data charges may apply; lookups are billed to the Google Cloud project for your Maps API key. GPS itself normally has no separate charge.</small>
           <span class="status-msg" id="gpsStatus"></span>
         </div>
         <div class="field">
@@ -538,7 +538,7 @@
     <div class="field" style="margin-top:12px;">
       <label for="mapsApiKeyInput">Google Maps API Key (for GPS addresses)</label>
       <input id="mapsApiKeyInput" type="password" placeholder="Google Maps API key" autocomplete="off" />
-      <small style="color:var(--muted); margin-top:4px;">Stored on this device only. Enable billing and Maps JavaScript API; restrict the key to <code>https://trevorrettinger.github.io/Site-Vault/*</code>.</small>
+      <small style="color:var(--muted); margin-top:4px;">Each user must enter their own key for each browser or device. Address lookups are billed to the Google Cloud project associated with that key. The key is stored in this browser, not in your account, and is not secret from other people with access to this device. Enable billing and the Maps JavaScript API; restrict website keys to <code>https://trevorrettinger.github.io/Site-Vault/*</code>. If you saved a key before this update, enter it again.</small>
     </div>
     <div class="row-actions" style="justify-content:flex-end; margin-top:18px;">
       <button type="button" id="closeSettingsBtn">Close</button>
@@ -657,11 +657,24 @@
   let gpsAddressResolved = false;
   let deferredInstallPrompt = null;
   let googleMapsLoader = null;
+  let googleMapsAccountId = null;
+  let googleMapsKey = null;
+
+  function mapsKeyStorageForUser() {
+    if (!currentUser?.id) throw new Error('Sign in before configuring Google Maps.');
+    return `${MAPS_API_KEY_STORAGE}:${currentUser.id}`;
+  }
 
   function loadGoogleMaps(apiKey) {
+    if ((googleMapsLoader || window.google?.maps) &&
+        (googleMapsAccountId !== currentUser?.id || googleMapsKey !== apiKey)) {
+      throw new Error('Reload the app before using a different Google Maps key or account.');
+    }
     if (window.google?.maps?.Geocoder) return Promise.resolve(window.google.maps);
     if (googleMapsLoader) return googleMapsLoader;
 
+    googleMapsAccountId = currentUser.id;
+    googleMapsKey = apiKey;
     googleMapsLoader = new Promise((resolve, reject) => {
       const callbackName = '__jobsiteToolVaultMapsReady';
       window[callbackName] = () => {
@@ -675,6 +688,8 @@
       script.onerror = () => {
         delete window[callbackName];
         googleMapsLoader = null;
+        googleMapsAccountId = null;
+        googleMapsKey = null;
         reject(new Error('Google Maps could not load. Check the API key and network connection.'));
       };
       document.head.appendChild(script);
@@ -683,8 +698,8 @@
   }
 
   async function reverseGeocode(latitude, longitude) {
-    const apiKey = (localStorage.getItem(MAPS_API_KEY_STORAGE) || '').trim();
-    if (!apiKey) throw new Error('Add a Google Maps API key in Settings to look up an address.');
+    const apiKey = (localStorage.getItem(mapsKeyStorageForUser()) || '').trim();
+    if (!apiKey) throw new Error('Add your own Google Maps API key in Settings to look up an address.');
     const maps = await loadGoogleMaps(apiKey);
     const response = await new maps.Geocoder().geocode({
       location: { lat: latitude, lng: longitude }
@@ -1478,15 +1493,17 @@
 
   els.settingsBtn.addEventListener('click', () => {
     els.apiKeyInput.value = localStorage.getItem(API_KEY_STORAGE) || '';
-    els.mapsApiKeyInput.value = localStorage.getItem(MAPS_API_KEY_STORAGE) || '';
+    els.mapsApiKeyInput.value = localStorage.getItem(mapsKeyStorageForUser()) || '';
     els.settingsModal.classList.add('open');
   });
   els.closeSettingsBtn.addEventListener('click', () => els.settingsModal.classList.remove('open'));
   els.saveSettingsBtn.addEventListener('click', () => {
     localStorage.setItem(API_KEY_STORAGE, els.apiKeyInput.value.trim());
-    const previousMapsApiKey = localStorage.getItem(MAPS_API_KEY_STORAGE) || '';
+    const mapsStorageKey = mapsKeyStorageForUser();
+    const previousMapsApiKey = localStorage.getItem(mapsStorageKey) || '';
     const mapsApiKey = els.mapsApiKeyInput.value.trim();
-    localStorage.setItem(MAPS_API_KEY_STORAGE, mapsApiKey);
+    if (mapsApiKey) localStorage.setItem(mapsStorageKey, mapsApiKey);
+    else localStorage.removeItem(mapsStorageKey);
     els.settingsModal.classList.remove('open');
     if (mapsApiKey !== previousMapsApiKey && (window.google?.maps || googleMapsLoader)) {
       window.location.reload();
