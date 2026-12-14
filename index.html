@@ -602,9 +602,12 @@
 
   function openInstallOptions() {
     const installed = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+    const android = /Android/i.test(navigator.userAgent);
     els.installStatus.textContent = installed
       ? 'Jobsite ToolVault is already installed on this device.'
-      : 'Install the app on your phone for quick access from your home screen.';
+      : android
+        ? 'Android: open Chrome, tap the ⋮ menu, then choose “Install app” or “Add to Home screen.”'
+        : 'Install the app on your phone for quick access from your home screen.';
     els.installNowBtn.hidden = !deferredInstallPrompt || installed;
     els.installModal.classList.add('open');
   }
