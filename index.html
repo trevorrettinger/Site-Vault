@@ -346,6 +346,7 @@
   </div>
   <div class="header-actions">
     <span id="userLabel" class="user-label"></span>
+    <button id="installAppHeaderBtn" type="button">Install app</button>
     <button id="exportBtn" title="Export CSV">Export CSV</button>
     <button id="settingsBtn" title="Settings">Settings</button>
     <button id="signOutBtn" type="button">Sign out</button>
@@ -536,6 +537,7 @@
     authSubmit: document.getElementById('authSubmit'),
     authModeToggle: document.getElementById('authModeToggle'),
     installAppBtn: document.getElementById('installAppBtn'),
+    installAppHeaderBtn: document.getElementById('installAppHeaderBtn'),
     appShell: document.getElementById('appShell'),
     appMessage: document.getElementById('appMessage'),
     userLabel: document.getElementById('userLabel'),
@@ -828,6 +830,7 @@
 
   els.authModeToggle.addEventListener('click', () => setAuthMode(!isSignUpMode));
   els.installAppBtn.addEventListener('click', openInstallOptions);
+  els.installAppHeaderBtn.addEventListener('click', openInstallOptions);
   els.installFromSettingsBtn.addEventListener('click', openInstallOptions);
   els.closeInstallBtn.addEventListener('click', () => els.installModal.classList.remove('open'));
   els.installNowBtn.addEventListener('click', promptInstall);
