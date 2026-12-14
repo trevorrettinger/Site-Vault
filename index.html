@@ -594,6 +594,7 @@
     saveSettingsBtn: document.getElementById('saveSettingsBtn')
   };
 
+  const isNativeApp = window.location.hostname === 'localhost';
   let tools = [];
   let profiles = [];
   let currentUser = null;
@@ -602,7 +603,7 @@
   let deferredInstallPrompt = null;
 
   function openInstallOptions() {
-    const installed = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+    const installed = isNativeApp || window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
     const android = /Android/i.test(navigator.userAgent);
     els.installStatus.textContent = installed
       ? 'Jobsite ToolVault is already installed on this device.'
@@ -611,6 +612,12 @@
         : 'Install the app on your phone for quick access from your home screen.';
     els.installNowBtn.hidden = !deferredInstallPrompt || installed;
     els.installModal.classList.add('open');
+  }
+
+  if (isNativeApp) {
+    els.installAppBtn.hidden = true;
+    els.installAppHeaderBtn.hidden = true;
+    els.installFromSettingsBtn.hidden = true;
   }
 
   async function promptInstall() {
@@ -872,7 +879,11 @@
     const password = els.authPassword.value;
     try {
       if (isSignUpMode) {
-        const redirectUrl = new URL(window.location.href);
+        const redirectUrl = new URL(
+          isNativeApp
+            ? 'https://trevorrettinger.github.io/Site-Vault/'
+            : window.location.href
+        );
         redirectUrl.search = '';
         redirectUrl.hash = '';
         const { data, error } = await supabaseClient.auth.signUp({
