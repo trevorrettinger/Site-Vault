@@ -1,4 +1,4 @@
-project_id = "igmperhujgioayikqfd"
+project_id = "igmperhujgiioayikqfd"
 
 [functions.admin-users]
 verify_jwt = true

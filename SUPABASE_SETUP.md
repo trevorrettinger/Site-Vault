@@ -11,7 +11,7 @@ The app uses Supabase email/password authentication. Inventory rows are private 
 
    ```sh
    supabase login
-   supabase link --project-ref igmperhujgioayikqfd
+   supabase link --project-ref igmperhujgiioayikqfd
    supabase functions deploy admin-users
    ```
 
