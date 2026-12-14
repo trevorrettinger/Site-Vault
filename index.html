@@ -229,13 +229,85 @@
     border-radius: var(--radius);
   }
   .status-msg { font-size: 12px; color: var(--muted); }
+  .auth-screen {
+    min-height: 100vh;
+    display: grid;
+    place-items: center;
+    padding: 20px;
+  }
+  .auth-card {
+    width: min(420px, 100%);
+    background: var(--surface);
+    border: 1px solid var(--surface-2);
+    border-radius: var(--radius);
+    padding: 24px;
+  }
+  .auth-card h2 { margin: 20px 0 4px; }
+  .auth-card p, .auth-help { color: var(--muted); font-size: 13px; }
+  .auth-form { display: grid; gap: 12px; margin-top: 18px; }
+  .auth-form input {
+    width: 100%;
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 11px;
+    font: inherit;
+  }
+  .auth-message { min-height: 1.5em; margin-top: 12px; color: #fca5a5; font-size: 13px; }
+  .auth-toggle { width: 100%; margin-top: 8px; }
+  .user-label { color: var(--muted); font-size: 12px; }
+  .app-message, .local-import {
+    max-width: 820px;
+    margin: 12px auto;
+    padding: 12px 16px;
+    border: 1px solid var(--surface-2);
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: var(--text);
+  }
+  .app-message.error { color: #fca5a5; }
+  .app-message.success { color: #6ee7b7; }
+  .local-import p { margin-bottom: 10px; }
+  [hidden] { display: none !important; }
   @media (max-width: 520px) {
     .tool-item { grid-template-columns: 1fr; }
     .tool-thumb { width: 100%; height: 150px; }
+    .user-label { display: none; }
   }
 </style>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="./supabase-config.js"></script>
 </head>
 <body>
+<section id="authView" class="auth-screen" aria-labelledby="authHeading">
+  <div class="auth-card">
+    <div class="brand">
+      <div class="brand-badge">JT</div>
+      <div>
+        <h1>Jobsite ToolVault</h1>
+        <small>Jobsite Tool Inventory</small>
+      </div>
+    </div>
+    <h2 id="authHeading">Sign in</h2>
+    <p id="authDescription">Sign in to access your private tool inventory.</p>
+    <div id="authMessage" class="auth-message" role="alert" aria-live="polite"></div>
+    <form id="authForm" class="auth-form">
+      <div class="field">
+        <label for="authEmail">Email</label>
+        <input id="authEmail" type="email" autocomplete="username" required />
+      </div>
+      <div class="field">
+        <label for="authPassword">Password</label>
+        <input id="authPassword" type="password" autocomplete="current-password" minlength="6" required />
+      </div>
+      <button id="authSubmit" type="submit" class="primary">Sign in</button>
+    </form>
+    <button id="authModeToggle" class="auth-toggle" type="button">Create an account</button>
+    <p class="auth-help">Your inventory is private to your account.</p>
+  </div>
+</section>
+<div id="appShell" hidden>
 <header>
   <div class="brand">
     <div class="brand-badge">JT</div>
@@ -245,10 +317,20 @@
     </div>
   </div>
   <div class="header-actions">
+    <span id="userLabel" class="user-label"></span>
     <button id="exportBtn" title="Export CSV">Export CSV</button>
     <button id="settingsBtn" title="Settings">Settings</button>
+    <button id="signOutBtn" type="button">Sign out</button>
   </div>
 </header>
+<div id="appMessage" class="app-message" role="status" aria-live="polite" hidden></div>
+<section id="localImportPanel" class="local-import" aria-label="Import local inventory" hidden>
+  <p id="localImportText"></p>
+  <div class="row-actions">
+    <button id="importLocalBtn" class="primary" type="button">Import local tools</button>
+    <button id="dismissImportBtn" type="button">Not now</button>
+  </div>
+</section>
 
 <main>
   <section class="stats" aria-label="Inventory summary">
@@ -364,13 +446,37 @@
     </div>
   </div>
 </div>
+</div>
 
 <script>
 (() => {
-  const STORAGE_KEY = 'sitevault_tools_v1';
+  const LEGACY_STORAGE_KEY = 'sitevault_tools_v1';
   const API_KEY_STORAGE = 'sitevault_gemini_key_v1';
+  const config = window.SUPABASE_CONFIG;
+  const supabaseClient = window.supabase && config?.url && config?.anonKey
+    ? window.supabase.createClient(config.url, config.anonKey, {
+      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+    })
+    : null;
 
   const els = {
+    authView: document.getElementById('authView'),
+    authForm: document.getElementById('authForm'),
+    authEmail: document.getElementById('authEmail'),
+    authPassword: document.getElementById('authPassword'),
+    authHeading: document.getElementById('authHeading'),
+    authDescription: document.getElementById('authDescription'),
+    authMessage: document.getElementById('authMessage'),
+    authSubmit: document.getElementById('authSubmit'),
+    authModeToggle: document.getElementById('authModeToggle'),
+    appShell: document.getElementById('appShell'),
+    appMessage: document.getElementById('appMessage'),
+    userLabel: document.getElementById('userLabel'),
+    signOutBtn: document.getElementById('signOutBtn'),
+    localImportPanel: document.getElementById('localImportPanel'),
+    localImportText: document.getElementById('localImportText'),
+    importLocalBtn: document.getElementById('importLocalBtn'),
+    dismissImportBtn: document.getElementById('dismissImportBtn'),
     toolForm: document.getElementById('toolForm'),
     editId: document.getElementById('editId'),
     formHeading: document.getElementById('formHeading'),
@@ -404,22 +510,232 @@
     saveSettingsBtn: document.getElementById('saveSettingsBtn')
   };
 
-  let tools = loadTools();
+  let tools = [];
+  let currentUser = null;
+  let isSignUpMode = false;
   let currentPhotoDataUrl = '';
 
-  function loadTools() {
+  function showMessage(element, message, kind = '') {
+    element.textContent = message;
+    element.className = element === els.appMessage
+      ? `app-message${kind ? ` ${kind}` : ''}`
+      : 'auth-message';
+    element.hidden = !message;
+  }
+
+  function readLegacyTools() {
+    const raw = localStorage.getItem(LEGACY_STORAGE_KEY);
+    if (!raw) return [];
+    const legacyTools = JSON.parse(raw);
+    if (!Array.isArray(legacyTools)) throw new Error('Locally saved inventory is not in the expected format.');
+    return legacyTools;
+  }
+
+  function mapToolRow(row) {
+    return {
+      id: row.id,
+      name: row.name,
+      category: row.category,
+      status: row.status,
+      serial: row.serial || '',
+      location: row.location || '',
+      notes: row.notes || '',
+      photo: row.photo || '',
+      updatedAt: row.updated_at
+    };
+  }
+
+  function toDatabaseRow(tool) {
+    return {
+      id: tool.id,
+      user_id: currentUser.id,
+      name: tool.name,
+      category: tool.category,
+      status: tool.status,
+      serial: tool.serial || '',
+      location: tool.location || '',
+      notes: tool.notes || '',
+      photo: tool.photo || '',
+      updated_at: tool.updatedAt || new Date().toISOString()
+    };
+  }
+
+  async function loadCloudTools() {
+    const { data, error } = await supabaseClient
+      .from('tools')
+      .select('id, name, category, status, serial, location, notes, photo, updated_at')
+      .order('updated_at', { ascending: false });
+    if (error) throw error;
+
+    tools = data.map(mapToolRow);
+    render();
+  }
+
+  async function saveCloudTool(tool) {
+    const { data, error } = await supabaseClient
+      .from('tools')
+      .upsert(toDatabaseRow(tool), { onConflict: 'user_id,id' })
+      .select('id, name, category, status, serial, location, notes, photo, updated_at')
+      .single();
+    if (error) throw error;
+    return mapToolRow(data);
+  }
+
+  function renderLoadError(error) {
+    tools = [];
+    els.statTotal.textContent = '—';
+    els.statActive.textContent = '—';
+    els.statFlagged.textContent = '—';
+    els.toolList.innerHTML = `<div class="empty">Inventory could not be loaded: ${escapeHtml(error.message)}</div>`;
+  }
+
+  function setAuthMode(signUp) {
+    isSignUpMode = signUp;
+    els.authHeading.textContent = signUp ? 'Create account' : 'Sign in';
+    els.authDescription.textContent = signUp
+      ? 'Create an account for your private tool inventory.'
+      : 'Sign in to access your private tool inventory.';
+    els.authSubmit.textContent = signUp ? 'Create account' : 'Sign in';
+    els.authPassword.autocomplete = signUp ? 'new-password' : 'current-password';
+    els.authModeToggle.textContent = signUp ? 'Already have an account? Sign in' : 'Create an account';
+    showMessage(els.authMessage, '');
+  }
+
+  async function enterApp(user) {
+    currentUser = user;
+    els.authView.hidden = true;
+    els.appShell.hidden = false;
+    els.userLabel.textContent = user.email || '';
+    showMessage(els.appMessage, '');
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      return raw ? JSON.parse(raw) : [];
-    } catch {
-      return [];
+      await loadCloudTools();
+      try {
+        const localTools = readLegacyTools();
+        if (tools.length === 0 && localTools.length > 0) {
+          els.localImportText.textContent = `This browser has ${localTools.length} locally saved tool${localTools.length === 1 ? '' : 's'}. Import them into this account? The local copy will be kept as a backup.`;
+          els.localImportPanel.hidden = false;
+        } else {
+          els.localImportPanel.hidden = true;
+        }
+      } catch (error) {
+        els.localImportPanel.hidden = true;
+        showMessage(els.appMessage, `Could not inspect locally saved tools: ${error.message}`, 'error');
+      }
+    } catch (error) {
+      els.localImportPanel.hidden = true;
+      renderLoadError(error);
+      showMessage(els.appMessage, 'Check that the Supabase tools table and row-level security policies have been created.', 'error');
     }
   }
 
-  function saveTools() {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(tools));
-    render();
+  async function initializeAuth() {
+    if (!supabaseClient) {
+      els.authSubmit.disabled = true;
+      els.authModeToggle.disabled = true;
+      const message = window.supabase?.createClient
+        ? 'Supabase is not configured. Check supabase-config.js.'
+        : 'Could not load the Supabase client. Check your internet connection and reload.';
+      showMessage(els.authMessage, message);
+      return;
+    }
+    const { data, error } = await supabaseClient.auth.getSession();
+    if (error) {
+      showMessage(els.authMessage, `Could not restore sign-in: ${error.message}`);
+      return;
+    }
+    if (data.session) await enterApp(data.session.user);
   }
+
+  els.authModeToggle.addEventListener('click', () => setAuthMode(!isSignUpMode));
+
+  els.authForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (!supabaseClient) {
+      showMessage(els.authMessage, 'Supabase is not configured.');
+      return;
+    }
+
+    els.authSubmit.disabled = true;
+    showMessage(els.authMessage, '');
+    const email = els.authEmail.value.trim();
+    const password = els.authPassword.value;
+    try {
+      if (isSignUpMode) {
+        const redirectUrl = new URL(window.location.href);
+        redirectUrl.search = '';
+        redirectUrl.hash = '';
+        const { data, error } = await supabaseClient.auth.signUp({
+          email,
+          password,
+          options: { emailRedirectTo: redirectUrl.toString() }
+        });
+        if (error) throw error;
+        if (data.session) {
+          await enterApp(data.session.user);
+        } else {
+          setAuthMode(false);
+          showMessage(els.authMessage, 'Account created. Check your email to confirm it, then sign in.');
+        }
+      } else {
+        const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
+        if (error) throw error;
+        await enterApp(data.user);
+      }
+    } catch (error) {
+      showMessage(els.authMessage, error.message || 'Authentication failed.');
+    } finally {
+      els.authSubmit.disabled = false;
+    }
+  });
+
+  els.signOutBtn.addEventListener('click', async () => {
+    els.signOutBtn.disabled = true;
+    try {
+      const { error } = await supabaseClient.auth.signOut();
+      if (error) throw error;
+      currentUser = null;
+      tools = [];
+      els.appShell.hidden = true;
+      els.authView.hidden = false;
+      els.authPassword.value = '';
+      els.localImportPanel.hidden = true;
+      showMessage(els.authMessage, 'You have signed out.');
+      resetForm();
+    } catch (error) {
+      showMessage(els.appMessage, `Could not sign out: ${error.message}`, 'error');
+    } finally {
+      els.signOutBtn.disabled = false;
+    }
+  });
+
+  els.importLocalBtn.addEventListener('click', async () => {
+    els.importLocalBtn.disabled = true;
+    try {
+      const localTools = readLegacyTools();
+      if (!localTools.length) {
+        els.localImportPanel.hidden = true;
+        return;
+      }
+      const rows = localTools.map(tool => toDatabaseRow({
+        ...tool,
+        id: String(tool.id || `tool_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`),
+        name: String(tool.name || '').trim(),
+        category: tool.category || 'Other',
+        status: tool.status || 'active',
+        updatedAt: tool.updatedAt || new Date().toISOString()
+      }));
+      const { error } = await supabaseClient.from('tools').upsert(rows, { onConflict: 'user_id,id' });
+      if (error) throw error;
+      await loadCloudTools();
+      els.localImportPanel.hidden = true;
+      showMessage(els.appMessage, `${rows.length} local tool${rows.length === 1 ? '' : 's'} imported. The browser backup was kept.`, 'success');
+    } catch (error) {
+      showMessage(els.appMessage, `Could not import local tools: ${error.message}`, 'error');
+    } finally {
+      els.importLocalBtn.disabled = false;
+    }
+  });
+  els.dismissImportBtn.addEventListener('click', () => { els.localImportPanel.hidden = true; });
 
   function escapeHtml(str) {
     return String(str || '').replace(/[&<>"']/g, m => ({
@@ -552,7 +868,7 @@
   els.clearFormBtn.addEventListener('click', resetForm);
   els.cancelEditBtn.addEventListener('click', resetForm);
 
-  els.toolForm.addEventListener('submit', (e) => {
+  els.toolForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     const name = els.toolName.value.trim();
     if (!name) return;
@@ -572,13 +888,22 @@
       updatedAt: new Date().toISOString()
     };
 
-    if (existingItem) {
-      tools = tools.map(t => (t.id === existingId ? record : t));
-    } else {
-      tools.unshift(record);
+    els.saveToolBtn.disabled = true;
+    try {
+      const savedTool = await saveCloudTool(record);
+      if (existingItem) {
+        tools = tools.map(t => (t.id === existingId ? savedTool : t));
+      } else {
+        tools.unshift(savedTool);
+      }
+      render();
+      resetForm();
+      showMessage(els.appMessage, 'Tool saved.', 'success');
+    } catch (error) {
+      showMessage(els.appMessage, `Could not save tool: ${error.message}`, 'error');
+    } finally {
+      els.saveToolBtn.disabled = false;
     }
-    saveTools();
-    resetForm();
   });
 
   function render() {
@@ -638,7 +963,7 @@
     }).join('');
   }
 
-  els.toolList.addEventListener('click', (e) => {
+  els.toolList.addEventListener('click', async (e) => {
     const card = e.target.closest('.tool-item');
     if (!card) return;
     const id = card.getAttribute('data-id');
@@ -646,8 +971,18 @@
     if (!item) return;
 
     if (e.target.classList.contains('del-btn')) {
-      tools = tools.filter(t => t.id !== id);
-      saveTools();
+      const deleteButton = e.target;
+      deleteButton.disabled = true;
+      try {
+        const { error } = await supabaseClient.from('tools').delete().eq('id', id);
+        if (error) throw error;
+        tools = tools.filter(t => t.id !== id);
+        render();
+        showMessage(els.appMessage, 'Tool deleted.', 'success');
+      } catch (error) {
+        showMessage(els.appMessage, `Could not delete tool: ${error.message}`, 'error');
+        deleteButton.disabled = false;
+      }
     } else if (e.target.classList.contains('edit-btn')) {
       els.editId.value = item.id;
       els.formHeading.textContent = 'Edit Tool';
@@ -742,7 +1077,9 @@
     }
   } catch {}
 
-  render();
+  initializeAuth().catch(error => {
+    showMessage(els.authMessage, `Could not initialize sign-in: ${error.message}`);
+  });
 })();
 </script>
 </body>
