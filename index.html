@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<title>SiteVault — Jobsite Tool Inventory</title>
+<title>Jobsite ToolVault — Jobsite Tool Inventory</title>
 <meta name="theme-color" content="#0f172a" />
 <style>
   :root {
@@ -238,9 +238,9 @@
 <body>
 <header>
   <div class="brand">
-    <div class="brand-badge">SV</div>
+    <div class="brand-badge">JT</div>
     <div>
-      <h1>SiteVault</h1>
+      <h1>Jobsite ToolVault</h1>
       <small>Jobsite Tool Inventory PWA</small>
     </div>
   </div>
@@ -352,7 +352,7 @@
 
 <div class="modal-backdrop" id="settingsModal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
   <div class="modal">
-    <h2 id="settingsTitle" style="margin-bottom:10px;">SiteVault Settings</h2>
+    <h2 id="settingsTitle" style="margin-bottom:10px;">Jobsite ToolVault Settings</h2>
     <div class="field">
       <label for="apiKeyInput">Gemini API Key (for AI Serial Scan)</label>
       <input id="apiKeyInput" type="password" placeholder="AIza..." autocomplete="off" />
@@ -686,7 +686,7 @@
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `sitevault-inventory-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `jobsite-toolvault-inventory-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   });
@@ -707,14 +707,14 @@
   // Dynamic PWA manifest & minimal service worker registration
   try {
     const manifest = {
-      name: 'SiteVault',
-      short_name: 'SiteVault',
+      name: 'Jobsite ToolVault',
+      short_name: 'ToolVault',
       start_url: '.',
       display: 'standalone',
       background_color: '#0f172a',
       theme_color: '#0f172a',
       icons: [{
-        src: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><rect width="128" height="128" rx="24" fill="#f59e0b"/><text x="64" y="84" font-size="60" font-weight="bold" text-anchor="middle" fill="#0f172a" font-family="sans-serif">SV</text></svg>'),
+        src: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><rect width="128" height="128" rx="24" fill="#f59e0b"/><text x="64" y="84" font-size="60" font-weight="bold" text-anchor="middle" fill="#0f172a" font-family="sans-serif">JT</text></svg>'),
         sizes: '128x128',
         type: 'image/svg+xml'
       }]
