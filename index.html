@@ -293,6 +293,8 @@
   .admin-message.success { color: #6ee7b7; }
   .tool-owner-field { min-width: 220px; }
   .tool-owner { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .photo-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .photo-help { color: var(--muted); font-size: 12px; }
   [hidden] { display: none !important; }
   @media (max-width: 520px) {
     .tool-item { grid-template-columns: 1fr; }
@@ -441,8 +443,13 @@
           <span class="status-msg" id="gpsStatus"></span>
         </div>
         <div class="field">
-          <label for="toolPhoto">Tool Photo</label>
-          <input id="toolPhoto" type="file" accept="image/*" capture="environment" />
+          <label for="toolPhoto">Tool Photo (optional)</label>
+          <input id="toolPhoto" type="file" accept="image/*" capture="environment" hidden />
+          <div class="photo-actions">
+            <button type="button" class="primary" id="takePhotoBtn">Take or choose photo</button>
+            <button type="button" id="removePhotoBtn" hidden>Remove photo</button>
+          </div>
+          <small class="photo-help">On a phone, this opens the camera or photo picker. The picture is saved with the tool when you tap Save Tool.</small>
           <img id="photoPreview" class="photo-preview" alt="Tool preview" />
         </div>
       </div>
@@ -565,6 +572,8 @@
     toolSerial: document.getElementById('toolSerial'),
     toolLocation: document.getElementById('toolLocation'),
     toolPhoto: document.getElementById('toolPhoto'),
+    takePhotoBtn: document.getElementById('takePhotoBtn'),
+    removePhotoBtn: document.getElementById('removePhotoBtn'),
     photoPreview: document.getElementById('photoPreview'),
     toolNotes: document.getElementById('toolNotes'),
     gpsBtn: document.getElementById('gpsBtn'),
@@ -600,6 +609,7 @@
   let currentUser = null;
   let isSignUpMode = false;
   let currentPhotoDataUrl = '';
+  let photoRemoved = false;
   let deferredInstallPrompt = null;
 
   function openInstallOptions() {
@@ -1049,13 +1059,32 @@
   els.toolPhoto.addEventListener('change', async (e) => {
     const file = e.target.files && e.target.files[0];
     if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      els.scanStatus.textContent = 'Choose an image file for the tool photo.';
+      els.toolPhoto.value = '';
+      return;
+    }
     try {
       currentPhotoDataUrl = await resizeImageToDataUrl(file);
+      photoRemoved = false;
       els.photoPreview.src = currentPhotoDataUrl;
       els.photoPreview.style.display = 'block';
-    } catch {
-      els.scanStatus.textContent = 'Could not read image.';
+      els.removePhotoBtn.hidden = false;
+      els.scanStatus.textContent = 'Photo ready. Save the tool to add it to your inventory.';
+    } catch (error) {
+      els.scanStatus.textContent = `Could not read image: ${error.message}`;
     }
+  });
+
+  els.takePhotoBtn.addEventListener('click', () => els.toolPhoto.click());
+  els.removePhotoBtn.addEventListener('click', () => {
+    currentPhotoDataUrl = '';
+    photoRemoved = true;
+    els.toolPhoto.value = '';
+    els.photoPreview.removeAttribute('src');
+    els.photoPreview.style.display = 'none';
+    els.removePhotoBtn.hidden = true;
+    els.scanStatus.textContent = 'Photo removed. Save the tool to apply this change.';
   });
 
   els.gpsBtn.addEventListener('click', () => {
@@ -1132,8 +1161,11 @@
     els.saveToolBtn.textContent = 'Save Tool';
     els.cancelEditBtn.style.display = 'none';
     currentPhotoDataUrl = '';
+    photoRemoved = false;
+    els.toolPhoto.value = '';
     els.photoPreview.src = '';
     els.photoPreview.style.display = 'none';
+    els.removePhotoBtn.hidden = true;
     els.gpsStatus.textContent = '';
     els.scanStatus.textContent = '';
   }
@@ -1158,7 +1190,7 @@
       serial: els.toolSerial.value.trim(),
       location: els.toolLocation.value.trim(),
       notes: els.toolNotes.value.trim(),
-      photo: currentPhotoDataUrl || (existingItem ? existingItem.photo : ''),
+      photo: currentPhotoDataUrl || (photoRemoved ? '' : (existingItem ? existingItem.photo : '')),
       updatedAt: new Date().toISOString()
     };
 
@@ -1280,11 +1312,14 @@
       els.toolNotes.value = item.notes || '';
       if (isAdmin()) els.toolOwner.value = item.userId || currentUser.id;
       currentPhotoDataUrl = item.photo || '';
+      photoRemoved = false;
       if (currentPhotoDataUrl) {
         els.photoPreview.src = currentPhotoDataUrl;
         els.photoPreview.style.display = 'block';
+        els.removePhotoBtn.hidden = false;
       } else {
         els.photoPreview.style.display = 'none';
+        els.removePhotoBtn.hidden = true;
       }
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
