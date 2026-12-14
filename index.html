@@ -224,6 +224,8 @@
     width: 100%;
     padding: 20px;
   }
+  .install-steps { margin: 14px 0 18px 20px; color: var(--muted); font-size: 14px; }
+  .install-steps li + li { margin-top: 10px; }
   .empty {
     text-align: center;
     padding: 36px 16px;
@@ -329,6 +331,7 @@
       <button id="authSubmit" type="submit" class="primary">Sign in</button>
     </form>
     <button id="authModeToggle" class="auth-toggle" type="button">Create an account</button>
+    <button id="installAppBtn" class="auth-toggle" type="button">Download app</button>
     <p class="auth-help">Your inventory is private to your account.</p>
   </div>
 </section>
@@ -482,6 +485,7 @@
 <div class="modal-backdrop" id="settingsModal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
   <div class="modal">
     <h2 id="settingsTitle" style="margin-bottom:10px;">Jobsite ToolVault Settings</h2>
+    <button type="button" id="installFromSettingsBtn">Download app</button>
     <div class="field">
       <label for="apiKeyInput">Gemini API Key (for AI Serial Scan)</label>
       <input id="apiKeyInput" type="password" placeholder="AIza..." autocomplete="off" />
@@ -490,6 +494,20 @@
     <div class="row-actions" style="justify-content:flex-end; margin-top:18px;">
       <button type="button" id="closeSettingsBtn">Close</button>
       <button type="button" class="primary" id="saveSettingsBtn">Save Settings</button>
+    </div>
+  </div>
+</div>
+<div class="modal-backdrop" id="installModal" role="dialog" aria-modal="true" aria-labelledby="installTitle">
+  <div class="modal">
+    <h2 id="installTitle" style="margin-bottom:10px;">Download Jobsite ToolVault</h2>
+    <p id="installStatus">Install the app on your phone for quick access from your home screen.</p>
+    <ol class="install-steps">
+      <li><strong>Android:</strong> use Chrome and tap “Install app” if it appears, or open the ⋮ menu and choose “Install app” or “Add to Home screen.”</li>
+      <li><strong>iPhone or iPad:</strong> open this page in Safari, tap Share, choose “Add to Home Screen,” then tap Add.</li>
+    </ol>
+    <div class="row-actions" style="justify-content:flex-end;">
+      <button type="button" id="closeInstallBtn">Close</button>
+      <button type="button" class="primary" id="installNowBtn" hidden>Install app</button>
     </div>
   </div>
 </div>
@@ -517,6 +535,7 @@
     authMessage: document.getElementById('authMessage'),
     authSubmit: document.getElementById('authSubmit'),
     authModeToggle: document.getElementById('authModeToggle'),
+    installAppBtn: document.getElementById('installAppBtn'),
     appShell: document.getElementById('appShell'),
     appMessage: document.getElementById('appMessage'),
     userLabel: document.getElementById('userLabel'),
@@ -562,6 +581,11 @@
     exportBtn: document.getElementById('exportBtn'),
     settingsBtn: document.getElementById('settingsBtn'),
     settingsModal: document.getElementById('settingsModal'),
+    installFromSettingsBtn: document.getElementById('installFromSettingsBtn'),
+    installModal: document.getElementById('installModal'),
+    installStatus: document.getElementById('installStatus'),
+    installNowBtn: document.getElementById('installNowBtn'),
+    closeInstallBtn: document.getElementById('closeInstallBtn'),
     apiKeyInput: document.getElementById('apiKeyInput'),
     closeSettingsBtn: document.getElementById('closeSettingsBtn'),
     saveSettingsBtn: document.getElementById('saveSettingsBtn')
@@ -572,6 +596,35 @@
   let currentUser = null;
   let isSignUpMode = false;
   let currentPhotoDataUrl = '';
+  let deferredInstallPrompt = null;
+
+  function openInstallOptions() {
+    const installed = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+    els.installStatus.textContent = installed
+      ? 'Jobsite ToolVault is already installed on this device.'
+      : 'Install the app on your phone for quick access from your home screen.';
+    els.installNowBtn.hidden = !deferredInstallPrompt || installed;
+    els.installModal.classList.add('open');
+  }
+
+  async function promptInstall() {
+    if (!deferredInstallPrompt) return;
+    const installPrompt = deferredInstallPrompt;
+    deferredInstallPrompt = null;
+    els.installNowBtn.hidden = true;
+    try {
+      await installPrompt.prompt();
+      const { outcome } = await installPrompt.userChoice;
+      if (outcome === 'accepted') {
+        els.installStatus.textContent = 'Jobsite ToolVault is being installed.';
+        els.installModal.classList.remove('open');
+      } else {
+        els.installStatus.textContent = 'Installation was canceled. You can install later from your browser menu.';
+      }
+    } catch (error) {
+      els.installStatus.textContent = `Could not start installation: ${error.message}`;
+    }
+  }
 
   function showMessage(element, message, kind = '') {
     element.textContent = message;
@@ -774,6 +827,23 @@
   }
 
   els.authModeToggle.addEventListener('click', () => setAuthMode(!isSignUpMode));
+  els.installAppBtn.addEventListener('click', openInstallOptions);
+  els.installFromSettingsBtn.addEventListener('click', openInstallOptions);
+  els.closeInstallBtn.addEventListener('click', () => els.installModal.classList.remove('open'));
+  els.installNowBtn.addEventListener('click', promptInstall);
+  els.installModal.addEventListener('click', event => {
+    if (event.target === els.installModal) els.installModal.classList.remove('open');
+  });
+  window.addEventListener('beforeinstallprompt', event => {
+    event.preventDefault();
+    deferredInstallPrompt = event;
+    if (els.installModal.classList.contains('open')) els.installNowBtn.hidden = false;
+  });
+  window.addEventListener('appinstalled', () => {
+    deferredInstallPrompt = null;
+    els.installNowBtn.hidden = true;
+    els.installStatus.textContent = 'Jobsite ToolVault is installed on this device.';
+  });
   els.authPasswordToggle.addEventListener('click', () => {
     const showPassword = els.authPassword.type === 'password';
     els.authPassword.type = showPassword ? 'text' : 'password';
