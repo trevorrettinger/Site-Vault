@@ -5,6 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
 <title>Jobsite ToolVault — Jobsite Tool Inventory</title>
 <meta name="theme-color" content="#0f172a" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-title" content="ToolVault" />
+<link rel="manifest" href="./manifest.webmanifest" />
+<link rel="apple-touch-icon" href="./icons/icon-192.png" />
 <style>
   :root {
     --bg: #0f172a;
@@ -1039,43 +1043,11 @@
     if (e.target === els.settingsModal) els.settingsModal.classList.remove('open');
   });
 
-  // Dynamic PWA manifest & minimal service worker registration
-  try {
-    const manifest = {
-      name: 'Jobsite ToolVault',
-      short_name: 'ToolVault',
-      start_url: '.',
-      display: 'standalone',
-      background_color: '#0f172a',
-      theme_color: '#0f172a',
-      icons: [{
-        src: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><rect width="128" height="128" rx="24" fill="#f59e0b"/><text x="64" y="84" font-size="60" font-weight="bold" text-anchor="middle" fill="#0f172a" font-family="sans-serif">JT</text></svg>'),
-        sizes: '128x128',
-        type: 'image/svg+xml'
-      }]
-    };
-    const mBlob = new Blob([JSON.stringify(manifest)], { type: 'application/json' });
-    const link = document.createElement('link');
-    link.rel = 'manifest';
-    link.href = URL.createObjectURL(mBlob);
-    document.head.appendChild(link);
-
-    if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-      const swCode = `
-        const CACHE = 'sitevault-cache-v1';
-        self.addEventListener('install', e => {
-          e.waitUntil(caches.open(CACHE).then(c => c.addAll(['./'])));
-          self.skipWaiting();
-        });
-        self.addEventListener('fetch', e => {
-          if (e.request.method !== 'GET') return;
-          e.respondWith(caches.match(e.request).then(r => r || fetch(e.request)));
-        });
-      `;
-      const swBlob = new Blob([swCode], { type: 'application/javascript' });
-      navigator.serviceWorker.register(URL.createObjectURL(swBlob)).catch(() => {});
-    }
-  } catch {}
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+    navigator.serviceWorker.register('./sw.js').catch(error => {
+      showMessage(els.authMessage, `Install support could not start: ${error.message}`);
+    });
+  }
 
   initializeAuth().catch(error => {
     showMessage(els.authMessage, `Could not initialize sign-in: ${error.message}`);
