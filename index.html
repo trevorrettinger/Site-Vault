@@ -258,6 +258,8 @@
     padding: 10px 11px;
     font: inherit;
   }
+  .auth-password-row { display: flex; gap: 8px; }
+  .auth-password-row input { flex: 1; min-width: 0; }
   .auth-message { min-height: 1.5em; margin-top: 12px; color: #fca5a5; font-size: 13px; }
   .auth-toggle { width: 100%; margin-top: 8px; }
   .user-label { color: var(--muted); font-size: 12px; }
@@ -303,7 +305,10 @@
       </div>
       <div class="field">
         <label for="authPassword">Password</label>
-        <input id="authPassword" type="password" autocomplete="current-password" minlength="6" required />
+        <div class="auth-password-row">
+          <input id="authPassword" type="password" autocomplete="current-password" minlength="6" required />
+          <button id="authPasswordToggle" type="button" aria-controls="authPassword" aria-label="Show password" aria-pressed="false">Show</button>
+        </div>
       </div>
       <button id="authSubmit" type="submit" class="primary">Sign in</button>
     </form>
@@ -468,6 +473,7 @@
     authForm: document.getElementById('authForm'),
     authEmail: document.getElementById('authEmail'),
     authPassword: document.getElementById('authPassword'),
+    authPasswordToggle: document.getElementById('authPasswordToggle'),
     authHeading: document.getElementById('authHeading'),
     authDescription: document.getElementById('authDescription'),
     authMessage: document.getElementById('authMessage'),
@@ -651,6 +657,13 @@
   }
 
   els.authModeToggle.addEventListener('click', () => setAuthMode(!isSignUpMode));
+  els.authPasswordToggle.addEventListener('click', () => {
+    const showPassword = els.authPassword.type === 'password';
+    els.authPassword.type = showPassword ? 'text' : 'password';
+    els.authPasswordToggle.textContent = showPassword ? 'Hide' : 'Show';
+    els.authPasswordToggle.setAttribute('aria-label', `${showPassword ? 'Hide' : 'Show'} password`);
+    els.authPasswordToggle.setAttribute('aria-pressed', String(showPassword));
+  });
 
   els.authForm.addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -702,6 +715,10 @@
       els.appShell.hidden = true;
       els.authView.hidden = false;
       els.authPassword.value = '';
+      els.authPassword.type = 'password';
+      els.authPasswordToggle.textContent = 'Show';
+      els.authPasswordToggle.setAttribute('aria-label', 'Show password');
+      els.authPasswordToggle.setAttribute('aria-pressed', 'false');
       els.localImportPanel.hidden = true;
       showMessage(els.authMessage, 'You have signed out.');
       resetForm();
