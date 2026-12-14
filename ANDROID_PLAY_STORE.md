@@ -28,3 +28,7 @@ Create a Google Play developer account, complete the Play Console app setup and 
 The app needs internet access for sign-in and cloud inventory. A GitHub Pages-hosted Capacitor app does not require the domain association used by Trusted Web Activities.
 
 The Android app requests location permission only when the user uses the GPS control to record a tool's current location. Reflect this and the Supabase account/inventory data in the Play Console privacy and Data safety declarations.
+
+## Google Maps address lookup
+
+To turn GPS coordinates into an address, create a Google Maps API key in Google Cloud, enable billing and the Maps JavaScript API, then add the key in **Settings → Google Maps API Key** in the app. For the hosted website, restrict the key to `https://trevorrettinger.github.io/Site-Vault/*`. The key stays in that browser's local storage. When a user taps **GPS + Address**, the coordinates are sent to Google for reverse geocoding; the returned address and coordinates are saved in the tool location.
