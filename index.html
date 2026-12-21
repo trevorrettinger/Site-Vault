@@ -435,6 +435,23 @@
     <button id="dismissImportBtn" type="button">Not now</button>
   </div>
 </section>
+<details class="card location-menu" id="sharingPanel">
+  <summary>Share inventory</summary>
+  <p id="sharingDescription">Your coworker must create and confirm their own account first. Shared members can add, edit, and delete tools and locations.</p>
+  <form id="shareInviteForm" class="form-grid">
+    <div class="field">
+      <label for="shareEmail">Coworker's account email</label>
+      <input id="shareEmail" type="email" autocomplete="email" required />
+    </div>
+    <div class="field" style="justify-content:flex-end;">
+      <button id="shareInviteBtn" type="submit" class="primary">Invite to inventory</button>
+    </div>
+  </form>
+  <p class="photo-help">Invitations appear here when the coworker signs in; no invitation email is sent. Refresh this section to check for changes.</p>
+  <button type="button" id="refreshSharingBtn">Refresh sharing</button>
+  <div id="sharingMessage" class="admin-message" role="status" aria-live="polite"></div>
+  <div id="sharedMembers" class="admin-users"></div>
+</details>
 <section id="adminPanel" class="card admin-panel" aria-label="Administration" hidden>
   <h2>Administration</h2>
   <p>Invite users or remove accounts and their inventory.</p>
@@ -666,6 +683,14 @@
     appMessage: document.getElementById('appMessage'),
     userLabel: document.getElementById('userLabel'),
     signOutBtn: document.getElementById('signOutBtn'),
+    sharingPanel: document.getElementById('sharingPanel'),
+    sharingDescription: document.getElementById('sharingDescription'),
+    shareInviteForm: document.getElementById('shareInviteForm'),
+    shareEmail: document.getElementById('shareEmail'),
+    shareInviteBtn: document.getElementById('shareInviteBtn'),
+    refreshSharingBtn: document.getElementById('refreshSharingBtn'),
+    sharingMessage: document.getElementById('sharingMessage'),
+    sharedMembers: document.getElementById('sharedMembers'),
     jobLocationForm: document.getElementById('jobLocationForm'),
     jobLocationName: document.getElementById('jobLocationName'),
     jobLocationAddress: document.getElementById('jobLocationAddress'),
@@ -743,6 +768,11 @@
   let profiles = [];
   let currentUser = null;
   let sharedOwnerId = null;
+  let sharedOwnerEmail = '';
+  let sharedMembers = [];
+  let pendingShares = [];
+  let sharingBusy = false;
+  let sharingVersion = 0;
   let jobLocations = [];
   let loadedLocationsOwnerId = null;
   let jobLocationPhotos = [];
@@ -933,12 +963,63 @@
     els.adminMessage.hidden = !message;
   }
 
+  function showSharingMessage(message, kind = '') {
+    els.sharingMessage.textContent = message;
+    els.sharingMessage.className = `admin-message${kind ? ` ${kind}` : ''}`;
+    els.sharingMessage.hidden = !message;
+  }
+
   async function loadShareState() {
-    const membershipResult = await supabaseClient.from('shared_inventory_members')
-      .select('owner_user_id, accepted_at')
-      .eq('member_user_id', currentUser.id);
+    const userId = currentUser.id;
+    const version = sharingVersion;
+    const [ownedResult, membershipResult] = await Promise.all([
+      supabaseClient.from('shared_inventory_members')
+        .select('member_user_id, accepted_at').eq('owner_user_id', userId),
+      supabaseClient.from('shared_inventory_members')
+        .select('owner_user_id, accepted_at').eq('member_user_id', userId)
+    ]);
+    if (ownedResult.error) throw ownedResult.error;
     if (membershipResult.error) throw membershipResult.error;
+    const profileIds = [...new Set([
+      ...ownedResult.data.map(member => member.member_user_id),
+      ...membershipResult.data.map(member => member.owner_user_id)
+    ])];
+    const profileResult = profileIds.length
+      ? await supabaseClient.from('profiles').select('user_id, email').in('user_id', profileIds)
+      : { data: [], error: null };
+    if (profileResult.error) throw profileResult.error;
+    if (currentUser?.id !== userId || version !== sharingVersion) return;
+    const profileById = new Map(profileResult.data.map(profile => [profile.user_id, profile.email]));
     sharedOwnerId = membershipResult.data.find(member => member.accepted_at)?.owner_user_id || null;
+    sharedOwnerEmail = sharedOwnerId ? (profileById.get(sharedOwnerId) || 'another account') : '';
+    sharedMembers = ownedResult.data.map(member => ({
+      id: member.member_user_id,
+      email: profileById.get(member.member_user_id) || 'Invited account',
+      accepted: Boolean(member.accepted_at)
+    }));
+    pendingShares = membershipResult.data.filter(member => !member.accepted_at).map(member => ({
+      id: member.owner_user_id,
+      email: profileById.get(member.owner_user_id) || 'another account'
+    }));
+    renderSharingPanel();
+  }
+
+  function renderSharingPanel() {
+    els.sharingDescription.textContent = sharedOwnerId
+      ? `You have full access to ${sharedOwnerEmail}'s inventory. Your own existing tools remain separate.`
+      : 'Your coworker must create and confirm their own account first. Shared members can add, edit, and delete tools and locations.';
+    els.shareInviteForm.hidden = Boolean(sharedOwnerId);
+    const entries = [];
+    if (sharedOwnerId) entries.push(`<div class="admin-user"><span>Shared inventory from ${escapeHtml(sharedOwnerEmail)}</span><strong>Full access</strong></div>`);
+    entries.push(...sharedMembers.map(member => `
+      <div class="admin-user"><span>${escapeHtml(member.email)}${member.accepted ? '' : ' (invitation pending)'}</span>
+      <button type="button" class="danger revoke-share-btn" data-member-id="${escapeHtml(member.id)}">${member.accepted ? 'Remove access' : 'Cancel invitation'}</button></div>`));
+    entries.push(...pendingShares.map(share => `
+      <div class="admin-user"><span>${escapeHtml(share.email)} invited you to their inventory</span>
+      <span><button type="button" class="accept-share-btn" data-owner-id="${escapeHtml(share.id)}">Accept</button>
+      <button type="button" class="decline-share-btn" data-owner-id="${escapeHtml(share.id)}">Decline</button></span></div>`));
+    els.sharedMembers.innerHTML = entries.length ? entries.join('') : '<div class="meta">No sharing invitations or members.</div>';
+    if (pendingShares.length) els.sharingPanel.open = true;
   }
 
   function populateOwnerSelectors() {
@@ -994,11 +1075,14 @@
   }
 
   async function loadCloudTools() {
+    const userId = currentUser?.id;
+    const version = sharingVersion;
     const { data, error } = await supabaseClient
       .from('tools')
       .select('id, user_id, name, category, status, serial, location, notes, photo, updated_at')
       .order('updated_at', { ascending: false });
     if (error) throw error;
+    if (currentUser?.id !== userId || version !== sharingVersion) return;
 
     tools = data.map(mapToolRow);
     render();
@@ -1163,8 +1247,11 @@
   }
 
   async function enterApp(user) {
+    const version = ++sharingVersion;
     currentUser = user;
     shareStateReady = false;
+    els.shareInviteBtn.disabled = true;
+    els.refreshSharingBtn.disabled = true;
     locationLoadVersion++;
     els.saveToolBtn.disabled = true;
     els.addJobLocationBtn.disabled = true;
@@ -1181,19 +1268,29 @@
     try {
       if (admin) await loadAdminProfiles();
       else profiles = [];
+      if (version !== sharingVersion) return;
       try {
         await loadShareState();
       } catch (error) {
+        if (version !== sharingVersion) return;
         sharedOwnerId = null;
+        els.sharingDescription.textContent = 'Sharing status is unavailable.';
+        els.sharedMembers.replaceChildren();
+        showSharingMessage(`Could not load sharing: ${error.message}`, 'error');
         els.saveToolBtn.disabled = true;
         els.addJobLocationBtn.disabled = true;
         throw error;
       }
+      if (version !== sharingVersion) return;
       shareStateReady = true;
+      els.shareInviteBtn.disabled = false;
+      els.refreshSharingBtn.disabled = false;
       if (admin && sharedOwnerId) els.toolOwner.value = sharedOwnerId;
       await loadCloudTools();
+      if (version !== sharingVersion) return;
       els.saveToolBtn.disabled = false;
       await loadJobLocations();
+      if (version !== sharingVersion) return;
       try {
         const localTools = readLegacyTools();
         if (tools.length === 0 && localTools.length > 0) {
@@ -1207,7 +1304,9 @@
         showMessage(els.appMessage, `Could not inspect locally saved tools: ${error.message}`, 'error');
       }
     } catch (error) {
+      if (version !== sharingVersion) return;
       shareStateReady = false;
+      els.refreshSharingBtn.disabled = false;
       els.saveToolBtn.disabled = true;
       els.addJobLocationBtn.disabled = true;
       els.jobLocationSelect.disabled = true;
@@ -1321,6 +1420,15 @@
       tools = [];
       profiles = [];
       sharedOwnerId = null;
+      sharedOwnerEmail = '';
+      sharedMembers = [];
+      pendingShares = [];
+      sharingVersion++;
+      sharingBusy = false;
+      els.shareEmail.value = '';
+      els.sharedMembers.replaceChildren();
+      els.sharingPanel.open = false;
+      showSharingMessage('');
       shareStateReady = false;
       jobLocations = [];
       loadedLocationsOwnerId = null;
@@ -1406,6 +1514,95 @@
     }
   });
 
+  async function updateSharing(action, successMessage) {
+    if (!currentUser || sharingBusy || toolSaveInProgress) {
+      if (toolSaveInProgress) showSharingMessage('Wait for the tool to finish saving.', 'error');
+      return;
+    }
+    const hasDraft = els.editId.value || els.toolName.value || els.toolSerial.value ||
+      els.toolLocation.value || els.toolNotes.value || currentToolPhotos.length || toolPhotoPreparing ||
+      els.toolCategory.value !== 'Power Tools' || els.toolStatus.value !== 'active';
+    const accepting = action?.name === 'respond_inventory_share' && action.args.accept_share;
+    if (hasDraft && !accepting && !window.confirm('If your inventory access has changed, the unsaved tool form will be cleared. Continue?')) return;
+    const version = ++sharingVersion;
+    const userId = currentUser.id;
+    const oldOwnerId = sharedOwnerId;
+    sharingBusy = true;
+    els.shareInviteBtn.disabled = true;
+    els.refreshSharingBtn.disabled = true;
+    els.toolFormFields.disabled = true;
+    els.sharedMembers.querySelectorAll('button').forEach(button => { button.disabled = true; });
+    showSharingMessage('Updating sharing...');
+    let actionComplete = false;
+    try {
+      if (action) {
+        const { error } = await supabaseClient.rpc(action.name, action.args);
+        if (error) throw error;
+        actionComplete = true;
+      }
+      if (version !== sharingVersion || currentUser?.id !== userId) return;
+      await loadShareState();
+      if (version !== sharingVersion || currentUser?.id !== userId) return;
+      shareStateReady = true;
+      if (oldOwnerId !== sharedOwnerId) {
+        resetForm();
+        if (isAdmin()) els.toolOwner.value = sharedOwnerId || userId;
+      }
+      await loadCloudTools();
+      if (version !== sharingVersion || currentUser?.id !== userId) return;
+      await loadJobLocations();
+      if (version !== sharingVersion || currentUser?.id !== userId) return;
+      els.saveToolBtn.disabled = false;
+      if (action?.name === 'share_inventory') els.shareEmail.value = '';
+      showSharingMessage(`${successMessage || 'Sharing refreshed.'}${oldOwnerId !== sharedOwnerId
+        ? ' Inventory access changed; the tool form was cleared.' : ''}`, 'success');
+    } catch (error) {
+      if (version !== sharingVersion || currentUser?.id !== userId) return;
+      if (actionComplete || !action) {
+        shareStateReady = false;
+        els.saveToolBtn.disabled = true;
+        renderLoadError(error);
+      }
+      showSharingMessage(actionComplete
+        ? `The sharing change was saved, but refreshing failed: ${error.message}. Tap Refresh sharing.`
+        : `Could not ${action ? 'update' : 'refresh'} sharing: ${error.message}`, 'error');
+    } finally {
+      if (version === sharingVersion && currentUser?.id === userId) {
+        sharingBusy = false;
+        els.shareInviteBtn.disabled = !shareStateReady;
+        els.refreshSharingBtn.disabled = false;
+        els.toolFormFields.disabled = false;
+        els.sharedMembers.querySelectorAll('button').forEach(button => { button.disabled = !shareStateReady; });
+      }
+    }
+  }
+
+  els.refreshSharingBtn.addEventListener('click', () => updateSharing(null, ''));
+  els.shareInviteForm.addEventListener('submit', event => {
+    event.preventDefault();
+    const email = els.shareEmail.value.trim();
+    if (!email || !shareStateReady) return;
+    updateSharing({ name: 'share_inventory', args: { member_email: email } },
+      'Sharing request created or already exists. Ask your coworker to check Share inventory after signing in.');
+  });
+  els.sharedMembers.addEventListener('click', event => {
+    if (!shareStateReady || sharingBusy) return;
+    const response = event.target.closest('.accept-share-btn, .decline-share-btn');
+    if (response) {
+      const accept = response.classList.contains('accept-share-btn');
+      if (accept && !window.confirm('Accept this invitation? You can add, edit, and delete shared tools and locations. Any unsaved tool form will be cleared.')) return;
+      updateSharing({ name: 'respond_inventory_share', args: {
+        owner_id: response.dataset.ownerId, accept_share: accept
+      } }, accept ? 'Invitation accepted. Shared inventory access is enabled.' : 'Invitation declined.');
+      return;
+    }
+    const button = event.target.closest('.revoke-share-btn');
+    if (!button) return;
+    const member = sharedMembers.find(item => item.id === button.dataset.memberId);
+    if (!member || !window.confirm(`Remove ${member.email}'s invitation or access to your inventory?`)) return;
+    updateSharing({ name: 'revoke_inventory_share', args: { member_id: member.id } }, 'Invitation or access removed.');
+  });
+
   els.jobLocationSelect.addEventListener('change', () => {
     const location = jobLocations.find(item => item.id === els.jobLocationSelect.value);
     locationUpdateVersion++;
@@ -1443,7 +1640,7 @@
 
   els.jobLocationForm.addEventListener('submit', async event => {
     event.preventDefault();
-    if (!shareStateReady) {
+    if (!shareStateReady || sharingBusy) {
       showLocationMessage('Inventory is not ready. Check the message above or sign in again.', 'error');
       return;
     }
@@ -1494,6 +1691,7 @@
   });
 
   els.jobLocationList.addEventListener('click', async event => {
+    if (sharingBusy || !shareStateReady) return;
     const button = event.target.closest('button[data-location-id]');
     if (!button) return;
     const location = jobLocations.find(item => item.id === button.dataset.locationId);
@@ -1537,6 +1735,7 @@
     }
     const deleteButton = event.target.closest('.delete-location-photo-btn');
     if (!deleteButton) return;
+    if (sharingBusy || !shareStateReady) return;
     const photo = jobLocationPhotos.find(item => item.id === deleteButton.dataset.photoId);
     if (!photo || !window.confirm('Delete this location photo?')) return;
     deleteButton.disabled = true;
@@ -1855,7 +2054,7 @@
 
   els.toolForm.addEventListener('submit', async (e) => {
     e.preventDefault();
-    if (toolSaveInProgress || !currentUser || !shareStateReady) return;
+    if (toolSaveInProgress || sharingBusy || !currentUser || !shareStateReady) return;
     const name = els.toolName.value.trim();
     if (!name) return;
     if (toolPhotoPreparing) {
@@ -2012,7 +2211,7 @@
   els.toolList.addEventListener('click', async (e) => {
     const card = e.target.closest('.tool-item');
     if (!card) return;
-    if (toolSaveInProgress && (e.target.classList.contains('edit-btn') || e.target.classList.contains('del-btn'))) {
+    if ((toolSaveInProgress || sharingBusy || !shareStateReady) && (e.target.classList.contains('edit-btn') || e.target.classList.contains('del-btn'))) {
       return;
     }
     const id = card.getAttribute('data-id');
