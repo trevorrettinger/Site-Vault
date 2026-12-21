@@ -259,6 +259,8 @@
   .pill.active { background: rgba(16, 185, 129, 0.18); color: #6ee7b7; }
   .pill.missing { background: rgba(239, 68, 68, 0.18); color: #fca5a5; }
   .pill.service { background: rgba(245, 158, 11, 0.2); color: #fcd34d; }
+  .pill.damaged { background: rgba(239, 68, 68, 0.18); color: #fca5a5; }
+  .pill.warehouse { background: rgba(148, 163, 184, 0.2); color: #cbd5e1; }
   .meta { font-size: 12px; color: var(--muted); margin-top: 4px; }
   .meta code {
     background: var(--bg);
@@ -469,7 +471,7 @@
     </div>
     <div class="stat-card">
       <div class="num" id="statFlagged">0</div>
-      <div class="lbl">Missing / Service</div>
+      <div class="lbl">Needs Attention</div>
     </div>
   </section>
 
@@ -501,6 +503,8 @@
             <option value="active">Active / On Site</option>
             <option value="service">In Service</option>
             <option value="missing">Missing / Stolen</option>
+            <option value="damaged">Damaged / Broken</option>
+            <option value="warehouse">In Warehouse</option>
           </select>
         </div>
         <div id="toolOwnerField" class="field tool-owner-field" hidden>
@@ -567,6 +571,8 @@
       <option value="active">Active / On Site</option>
       <option value="service">In Service</option>
       <option value="missing">Missing / Stolen</option>
+      <option value="damaged">Damaged / Broken</option>
+      <option value="warehouse">In Warehouse</option>
     </select>
     <select id="filterCategory">
       <option value="all">All Categories</option>
@@ -1593,6 +1599,7 @@
       const photo = await resizeImageToDataUrl(file);
       if (version !== toolPhotoVersion) return;
       currentPhotoDataUrl = photo;
+      els.toolStatus.value = 'active';
       toolPhotoPreparing = false;
       photoRemoved = false;
       els.photoPreview.src = currentPhotoDataUrl;
@@ -1848,7 +1855,7 @@
 
     const total = tools.length;
     const active = tools.filter(t => t.status === 'active').length;
-    const flagged = tools.filter(t => t.status === 'missing' || t.status === 'service').length;
+    const flagged = tools.filter(t => ['missing', 'service', 'damaged'].includes(t.status)).length;
 
     els.statTotal.textContent = total;
     els.statActive.textContent = active;
@@ -1869,7 +1876,14 @@
     }
 
     els.toolList.innerHTML = filtered.map(t => {
-      const statusLabel = t.status === 'active' ? 'On Site' : (t.status === 'service' ? 'In Service' : 'Missing');
+      const statusLabels = {
+        active: 'On Site',
+        service: 'In Service',
+        missing: 'Missing / Stolen',
+        damaged: 'Damaged / Broken',
+        warehouse: 'In Warehouse'
+      };
+      const statusLabel = statusLabels[t.status] || 'Active / On Site';
       const photoSrc = typeof t.photo === 'string'
         && /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/i.test(t.photo)
         ? t.photo

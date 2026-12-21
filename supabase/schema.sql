@@ -15,6 +15,10 @@ create table if not exists public.tools (
   primary key (user_id, id)
 );
 
+alter table public.tools drop constraint if exists tools_status_check;
+alter table public.tools add constraint tools_status_check
+  check (status in ('active', 'service', 'missing', 'damaged', 'warehouse'));
+
 alter table public.tools enable row level security;
 
 revoke all on table public.tools from anon;
