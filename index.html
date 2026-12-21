@@ -514,7 +514,7 @@
           <span class="status-msg" id="scanStatus"></span>
         </div>
         <div class="field">
-          <label for="jobLocationSelect">Saved job location</label>
+          <label for="jobLocationSelect">Saved job location for tool and photos</label>
           <select id="jobLocationSelect"><option value="">Choose a saved location</option></select>
           <button type="button" id="refreshJobLocationsBtn">Refresh saved locations</button>
           <span id="jobLocationSelectStatus" class="status-msg" role="status" aria-live="polite"></span>
@@ -548,10 +548,9 @@
       </div>
     </form>
     <h3 style="margin-top:18px;">Jobsite photos</h3>
-    <p class="photo-help">Choose a saved location, then add photos to it separately from the tool photo.</p>
+    <p class="photo-help">Choose a saved job location above. Jobsite photos are saved separately from the tool photo.</p>
     <div class="field" style="margin-top:12px;">
-      <label for="jobLocationPhotoLocation">Job location for photos</label>
-      <select id="jobLocationPhotoLocation"><option value="">Choose a saved job location</option></select>
+      <span id="jobLocationPhotoSelection" class="photo-help" role="status" aria-live="polite"></span>
       <input id="jobLocationPhotoInput" type="file" accept="image/*" capture="environment" aria-label="Jobsite photo" hidden />
       <div class="photo-actions">
         <button type="button" class="primary" id="takeJobLocationPhotoBtn">Take or choose jobsite photo</button>
@@ -668,7 +667,7 @@
     jobLocationSelect: document.getElementById('jobLocationSelect'),
     refreshJobLocationsBtn: document.getElementById('refreshJobLocationsBtn'),
     jobLocationSelectStatus: document.getElementById('jobLocationSelectStatus'),
-    jobLocationPhotoLocation: document.getElementById('jobLocationPhotoLocation'),
+    jobLocationPhotoSelection: document.getElementById('jobLocationPhotoSelection'),
     jobLocationPhotoInput: document.getElementById('jobLocationPhotoInput'),
     takeJobLocationPhotoBtn: document.getElementById('takeJobLocationPhotoBtn'),
     saveJobLocationPhotoBtn: document.getElementById('saveJobLocationPhotoBtn'),
@@ -742,6 +741,11 @@
   let loadedLocationsOwnerId = null;
   let jobLocationPhotos = [];
   let pendingJobLocationPhoto = '';
+  let pendingPhotoLocationId = '';
+  let photoChoiceLocationId = '';
+  let jobLocationPhotoPreparationVersion = 0;
+  let jobLocationPhotoSaving = false;
+  let jobLocationPhotoSaveVersion = 0;
   let locationLoadVersion = 0;
   let jobLocationPhotoLoadVersion = 0;
   let locationUpdateVersion = 0;
@@ -1008,13 +1012,7 @@
 
   function renderJobLocations() {
     renderToolLocationOptions();
-    const galleryLocationId = els.jobLocationPhotoLocation.value;
-    els.jobLocationPhotoLocation.replaceChildren(new Option('Choose a saved job location', ''));
-    jobLocations.forEach(location => els.jobLocationPhotoLocation.add(
-      new Option(formatJobLocation(location), location.id)
-    ));
-    els.jobLocationPhotoLocation.value = jobLocations.some(location => location.id === galleryLocationId)
-      ? galleryLocationId : '';
+    updateJobLocationPhotoSelection();
     renderJobLocationPhotos();
     els.jobLocationList.innerHTML = jobLocations.length
       ? jobLocations.map(location => `
@@ -1026,6 +1024,15 @@
             </span>
           </div>`).join('')
       : '<div class="meta">No saved job locations yet.</div>';
+  }
+
+  function updateJobLocationPhotoSelection() {
+    const location = jobLocations.find(item => item.id === els.jobLocationSelect.value);
+    els.jobLocationPhotoSelection.textContent = pendingJobLocationPhoto && location?.id !== pendingPhotoLocationId
+      ? 'Photo ready for another location. Select its original location or choose a new photo.'
+      : location ? `Photos for: ${formatJobLocation(location)}` : 'Choose a saved job location above.';
+    els.saveJobLocationPhotoBtn.disabled = jobLocationPhotoSaving || !location || !pendingJobLocationPhoto ||
+      location.id !== pendingPhotoLocationId;
   }
 
   function renderJobLocationPhotos() {
@@ -1041,12 +1048,14 @@
             <button type="button" class="danger delete-location-photo-btn" data-photo-id="${escapeHtml(photo.id)}">Delete photo</button>
           </div>`;
         }).join('')
-      : '<div class="meta">No photos saved for this job location yet.</div>';
+      : `<div class="meta">${els.jobLocationSelect.value
+        ? 'No photos saved for this job location yet.'
+        : 'Choose a saved job location above to view photos.'}</div>`;
   }
 
   async function loadJobLocationPhotos() {
     const version = ++jobLocationPhotoLoadVersion;
-    const locationId = els.jobLocationPhotoLocation.value;
+    const locationId = els.jobLocationSelect.value;
     jobLocationPhotos = [];
     renderJobLocationPhotos();
     els.jobLocationPhotoStatus.textContent = '';
@@ -1058,7 +1067,7 @@
         .eq('location_id', locationId)
         .order('created_at', { ascending: false });
       if (error) throw error;
-      if (version !== jobLocationPhotoLoadVersion || els.jobLocationPhotoLocation.value !== locationId) return;
+      if (version !== jobLocationPhotoLoadVersion || els.jobLocationSelect.value !== locationId) return;
       jobLocationPhotos = data;
       renderJobLocationPhotos();
       els.jobLocationPhotoStatus.textContent = '';
@@ -1302,6 +1311,12 @@
       loadedLocationsOwnerId = null;
       jobLocationPhotos = [];
       pendingJobLocationPhoto = '';
+      pendingPhotoLocationId = '';
+      photoChoiceLocationId = '';
+      jobLocationPhotoPreparationVersion++;
+      jobLocationPhotoSaving = false;
+      jobLocationPhotoSaveVersion++;
+      els.takeJobLocationPhotoBtn.disabled = false;
       jobLocationPhotoLoadVersion++;
       locationLoadVersion++;
       renderJobLocations();
@@ -1385,18 +1400,27 @@
 
   els.jobLocationSelect.addEventListener('change', () => {
     const location = jobLocations.find(item => item.id === els.jobLocationSelect.value);
+    locationUpdateVersion++;
     if (location) {
-      locationUpdateVersion++;
       els.toolLocation.value = formatJobLocation(location);
       gpsAddressResolved = false;
       els.gpsStatus.textContent = '';
+    } else if (jobLocations.some(item => formatJobLocation(item) === els.toolLocation.value)) {
+      els.toolLocation.value = '';
     }
+    updateJobLocationPhotoSelection();
+    loadJobLocationPhotos();
   });
   els.refreshJobLocationsBtn.addEventListener('click', () => loadJobLocations());
   els.toolLocation.addEventListener('input', () => {
     locationUpdateVersion++;
     const location = jobLocations.find(item => formatJobLocation(item) === els.toolLocation.value);
+    const previousLocationId = els.jobLocationSelect.value;
     els.jobLocationSelect.value = location?.id || '';
+    if (previousLocationId !== els.jobLocationSelect.value) {
+      updateJobLocationPhotoSelection();
+      loadJobLocationPhotos();
+    }
   });
   els.toolOwner.addEventListener('change', () => loadJobLocations());
 
@@ -1433,8 +1457,13 @@
         els.jobLocationSelectStatus.textContent = '';
       }
       showLocationMessage(`Saved "${name}".`, 'success');
-      if (locationOwnerId() === ownerId && !pendingJobLocationPhoto) {
-        els.jobLocationPhotoLocation.value = savedLocation.id;
+      if (locationOwnerId() === ownerId && !pendingJobLocationPhoto && !els.toolLocation.value) {
+        locationUpdateVersion++;
+        gpsAddressResolved = false;
+        els.gpsStatus.textContent = '';
+        els.toolLocation.value = formatJobLocation(savedLocation);
+        els.jobLocationSelect.value = savedLocation.id;
+        updateJobLocationPhotoSelection();
         loadJobLocationPhotos();
       }
     } catch (error) {
@@ -1478,63 +1507,80 @@
     }
   });
 
-  els.jobLocationPhotoLocation.addEventListener('change', () => {
-    pendingJobLocationPhoto = '';
-    els.jobLocationPhotoInput.value = '';
-    els.jobLocationPhotoPreview.removeAttribute('src');
-    els.jobLocationPhotoPreview.style.display = 'none';
-    els.saveJobLocationPhotoBtn.disabled = true;
-    els.jobLocationPhotoStatus.textContent = '';
-    loadJobLocationPhotos();
-  });
   els.takeJobLocationPhotoBtn.addEventListener('click', () => {
-    if (!els.jobLocationPhotoLocation.value) {
+    if (!els.jobLocationSelect.value) {
       els.jobLocationPhotoStatus.textContent = 'Choose a saved job location first.';
       return;
     }
+    photoChoiceLocationId = els.jobLocationSelect.value;
     els.jobLocationPhotoInput.click();
   });
   els.jobLocationPhotoInput.addEventListener('change', async () => {
     const file = els.jobLocationPhotoInput.files?.[0];
     if (!file) return;
+    const locationId = photoChoiceLocationId;
+    const userId = currentUser?.id;
+    const version = ++jobLocationPhotoPreparationVersion;
+    if (!locationId || !userId) {
+      els.jobLocationPhotoStatus.textContent = 'Choose a saved job location first.';
+      return;
+    }
     if (!file.type.startsWith('image/')) {
       els.jobLocationPhotoStatus.textContent = 'Choose an image file.';
       els.jobLocationPhotoInput.value = '';
       return;
     }
     try {
-      pendingJobLocationPhoto = await resizeImageToDataUrl(file);
+      const photo = await resizeImageToDataUrl(file);
+      if (version !== jobLocationPhotoPreparationVersion || !currentUser || currentUser.id !== userId) return;
+      pendingJobLocationPhoto = photo;
+      pendingPhotoLocationId = locationId;
       els.jobLocationPhotoPreview.src = pendingJobLocationPhoto;
       els.jobLocationPhotoPreview.style.display = 'block';
-      els.saveJobLocationPhotoBtn.disabled = false;
+      updateJobLocationPhotoSelection();
       els.jobLocationPhotoStatus.textContent = 'Photo ready. Save it to this job location.';
     } catch (error) {
+      if (version !== jobLocationPhotoPreparationVersion) return;
       pendingJobLocationPhoto = '';
-      els.saveJobLocationPhotoBtn.disabled = true;
+      pendingPhotoLocationId = '';
+      updateJobLocationPhotoSelection();
       els.jobLocationPhotoStatus.textContent = `Could not prepare photo: ${error.message}`;
     }
   });
   els.saveJobLocationPhotoBtn.addEventListener('click', async () => {
-    const location = jobLocations.find(item => item.id === els.jobLocationPhotoLocation.value);
-    if (!location || !pendingJobLocationPhoto) {
+    const location = jobLocations.find(item => item.id === els.jobLocationSelect.value);
+    if (jobLocationPhotoSaving || !location || !pendingJobLocationPhoto || location.id !== pendingPhotoLocationId) {
       els.jobLocationPhotoStatus.textContent = 'Choose a saved job location and photo first.';
       return;
     }
-    els.saveJobLocationPhotoBtn.disabled = true;
+    const version = ++jobLocationPhotoSaveVersion;
+    jobLocationPhotoSaving = true;
+    updateJobLocationPhotoSelection();
+    els.takeJobLocationPhotoBtn.disabled = true;
     els.jobLocationPhotoStatus.textContent = 'Saving photo...';
     try {
       const { error } = await supabaseClient.from('job_location_photos')
         .insert({ location_id: location.id, user_id: location.user_id, photo: pendingJobLocationPhoto });
       if (error) throw error;
+      if (version !== jobLocationPhotoSaveVersion) return;
       pendingJobLocationPhoto = '';
+      pendingPhotoLocationId = '';
       els.jobLocationPhotoInput.value = '';
       els.jobLocationPhotoPreview.removeAttribute('src');
       els.jobLocationPhotoPreview.style.display = 'none';
+      updateJobLocationPhotoSelection();
       await loadJobLocationPhotos();
-      els.jobLocationPhotoStatus.textContent = 'Photo saved to this job location.';
+      if (version !== jobLocationPhotoSaveVersion) return;
+      els.jobLocationPhotoStatus.textContent = `Photo saved to ${location.name}.`;
     } catch (error) {
+      if (version !== jobLocationPhotoSaveVersion) return;
       els.jobLocationPhotoStatus.textContent = `Could not save photo: ${error.message}`;
-      els.saveJobLocationPhotoBtn.disabled = false;
+    } finally {
+      if (version === jobLocationPhotoSaveVersion) {
+        jobLocationPhotoSaving = false;
+        els.takeJobLocationPhotoBtn.disabled = false;
+        updateJobLocationPhotoSelection();
+      }
     }
   });
   els.jobLocationPhotos.addEventListener('click', async event => {
@@ -1672,6 +1718,8 @@
         const acc = Math.round(pos.coords.accuracy);
         els.toolLocation.value = `${lat}, ${lon}`;
         els.jobLocationSelect.value = '';
+        updateJobLocationPhotoSelection();
+        loadJobLocationPhotos();
         els.gpsStatus.textContent = `GPS locked (±${acc}m). Looking up address...`;
         try {
           const address = await reverseGeocode(latitude, longitude);
@@ -1771,6 +1819,8 @@
   function resetForm() {
     locationUpdateVersion++;
     els.toolForm.reset();
+    updateJobLocationPhotoSelection();
+    loadJobLocationPhotos();
     if (currentUser) els.toolOwner.value = sharedOwnerId || currentUser.id;
     els.editId.value = '';
     els.editOwnerId.value = '';
