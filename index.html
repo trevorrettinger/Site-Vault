@@ -425,6 +425,21 @@
     <button id="dismissImportBtn" type="button">Not now</button>
   </div>
 </section>
+<section id="sharingPanel" class="card admin-panel" aria-label="Shared inventory">
+  <h2>Share inventory</h2>
+  <p id="sharingDescription">Share with someone who has their own confirmed account.</p>
+  <form id="shareInviteForm" class="form-grid">
+    <div class="field">
+      <label for="shareEmail">Share with email</label>
+      <input id="shareEmail" type="email" autocomplete="email" required />
+    </div>
+    <div class="field" style="justify-content:flex-end;">
+      <button id="shareInviteBtn" type="submit" class="primary">Share inventory</button>
+    </div>
+  </form>
+  <div id="sharingMessage" class="admin-message" role="status" aria-live="polite"></div>
+  <div id="sharedMembers" class="admin-users"></div>
+</section>
 <section id="adminPanel" class="card admin-panel" aria-label="Administration" hidden>
   <h2>Administration</h2>
   <p>Invite users or remove accounts and their inventory.</p>
@@ -640,6 +655,13 @@
     appMessage: document.getElementById('appMessage'),
     userLabel: document.getElementById('userLabel'),
     signOutBtn: document.getElementById('signOutBtn'),
+    sharingPanel: document.getElementById('sharingPanel'),
+    sharingDescription: document.getElementById('sharingDescription'),
+    shareInviteForm: document.getElementById('shareInviteForm'),
+    shareEmail: document.getElementById('shareEmail'),
+    shareInviteBtn: document.getElementById('shareInviteBtn'),
+    sharingMessage: document.getElementById('sharingMessage'),
+    sharedMembers: document.getElementById('sharedMembers'),
     jobLocationForm: document.getElementById('jobLocationForm'),
     jobLocationName: document.getElementById('jobLocationName'),
     jobLocationAddress: document.getElementById('jobLocationAddress'),
@@ -710,6 +732,9 @@
   let profiles = [];
   let currentUser = null;
   let sharedOwnerId = null;
+  let sharedOwnerEmail = '';
+  let sharedMembers = [];
+  let pendingShares = [];
   let jobLocations = [];
   let locationLoadVersion = 0;
   let locationUpdateVersion = 0;
@@ -880,12 +905,77 @@
     els.adminMessage.hidden = !message;
   }
 
+  function showSharingMessage(message, kind = '') {
+    els.sharingMessage.textContent = message;
+    els.sharingMessage.className = `admin-message${kind ? ` ${kind}` : ''}`;
+    els.sharingMessage.hidden = !message;
+  }
+
   async function loadShareState() {
-    const membershipResult = await supabaseClient.from('shared_inventory_members')
-      .select('owner_user_id, accepted_at')
-      .eq('member_user_id', currentUser.id);
+    const [ownedResult, membershipResult] = await Promise.all([
+      supabaseClient.from('shared_inventory_members')
+        .select('member_user_id, accepted_at')
+        .eq('owner_user_id', currentUser.id),
+      supabaseClient.from('shared_inventory_members')
+        .select('owner_user_id, accepted_at')
+        .eq('member_user_id', currentUser.id)
+    ]);
+    if (ownedResult.error) throw ownedResult.error;
     if (membershipResult.error) throw membershipResult.error;
+
     sharedOwnerId = membershipResult.data.find(member => member.accepted_at)?.owner_user_id || null;
+    const profileIds = [
+      ...ownedResult.data.map(member => member.member_user_id),
+      ...membershipResult.data.map(member => member.owner_user_id)
+    ];
+    const profileResult = profileIds.length
+      ? await supabaseClient.from('profiles').select('user_id, email').in('user_id', profileIds)
+      : { data: [], error: null };
+    if (profileResult.error) throw profileResult.error;
+
+    const profileById = new Map(profileResult.data.map(profile => [profile.user_id, profile]));
+    sharedMembers = ownedResult.data.map(member => ({
+      user_id: member.member_user_id,
+      email: profileById.get(member.member_user_id)?.email || 'Invited account',
+      accepted: Boolean(member.accepted_at)
+    }));
+    pendingShares = membershipResult.data.filter(member => !member.accepted_at).map(member => ({
+      user_id: member.owner_user_id,
+      email: profileById.get(member.owner_user_id)?.email || 'another account'
+    }));
+    sharedOwnerEmail = sharedOwnerId
+      ? profileById.get(sharedOwnerId)?.email || 'another account'
+      : '';
+    renderSharingPanel();
+  }
+
+  function renderSharingPanel() {
+    const isSharedMember = Boolean(sharedOwnerId);
+    els.sharingDescription.textContent = isSharedMember
+      ? `You have full access to ${sharedOwnerEmail}'s shared inventory. Existing and future tools and job locations are visible to both accounts.`
+      : 'Share with a person who has created and confirmed their own account. They can add, edit, and delete shared tools and locations.';
+    els.shareInviteForm.hidden = isSharedMember;
+
+    const entries = [];
+    if (isSharedMember) {
+      entries.push(`<div class="admin-user"><span>Shared inventory from ${escapeHtml(sharedOwnerEmail)}</span><strong>Full access</strong></div>`);
+    }
+    entries.push(...sharedMembers.map(member => `
+      <div class="admin-user">
+        <span>${escapeHtml(member.email)}${member.accepted ? '' : ' (pending)'}</span>
+        <button type="button" class="danger revoke-share-btn" data-member-id="${escapeHtml(member.user_id)}">Remove access</button>
+      </div>
+    `));
+    entries.push(...pendingShares.map(share => `
+      <div class="admin-user">
+        <span>${escapeHtml(share.email)} invited you to share an inventory</span>
+        <span>
+          <button type="button" class="accept-share-btn" data-owner-id="${escapeHtml(share.user_id)}">Accept</button>
+          <button type="button" class="decline-share-btn" data-owner-id="${escapeHtml(share.user_id)}">Decline</button>
+        </span>
+      </div>`));
+    if (!entries.length) entries.push('<div class="meta">No other accounts have access yet.</div>');
+    els.sharedMembers.innerHTML = entries.join('');
   }
 
   function populateOwnerSelectors() {
@@ -1045,6 +1135,7 @@
     currentUser = user;
     shareStateReady = false;
     locationLoadVersion++;
+    els.shareInviteBtn.disabled = true;
     els.saveToolBtn.disabled = true;
     els.addJobLocationBtn.disabled = true;
     els.jobLocationSelect.disabled = true;
@@ -1063,12 +1154,20 @@
         await loadShareState();
       } catch (error) {
         sharedOwnerId = null;
+        sharedOwnerEmail = '';
+        sharedMembers = [];
+        pendingShares = [];
+        els.sharingDescription.textContent = 'Sharing status is unavailable.';
+        els.sharedMembers.replaceChildren();
+        els.shareInviteBtn.disabled = true;
         els.saveToolBtn.disabled = true;
         els.addJobLocationBtn.disabled = true;
+        showSharingMessage(`Could not load sharing settings: ${error.message}`, 'error');
         throw error;
       }
       shareStateReady = true;
       if (admin && sharedOwnerId) els.toolOwner.value = sharedOwnerId;
+      els.shareInviteBtn.disabled = false;
       await loadCloudTools();
       els.saveToolBtn.disabled = false;
       await loadJobLocations();
@@ -1197,12 +1296,17 @@
       tools = [];
       profiles = [];
       sharedOwnerId = null;
+      sharedOwnerEmail = '';
+      sharedMembers = [];
+      pendingShares = [];
       shareStateReady = false;
       jobLocations = [];
       locationLoadVersion++;
       renderJobLocations();
+      els.shareEmail.value = '';
       els.jobLocationName.value = '';
       els.jobLocationAddress.value = '';
+      showSharingMessage('');
       showLocationMessage('');
       els.appShell.hidden = true;
       els.authView.hidden = false;
@@ -1270,6 +1374,66 @@
       showAdminMessage(`Could not invite account: ${error.message}`);
     } finally {
       els.inviteUserBtn.disabled = false;
+    }
+  });
+
+  els.shareInviteForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    const email = els.shareEmail.value.trim();
+    els.shareInviteBtn.disabled = true;
+    showSharingMessage('');
+    try {
+      const { error } = await supabaseClient.rpc('share_inventory', { member_email: email });
+      if (error) throw error;
+      els.shareEmail.value = '';
+      await loadShareState();
+      await loadCloudTools();
+      await loadJobLocations();
+      showSharingMessage(`Sharing request created for ${email}. They must accept it after signing in.`, 'success');
+    } catch (error) {
+      showSharingMessage(`Could not share inventory: ${error.message}`, 'error');
+    } finally {
+      els.shareInviteBtn.disabled = false;
+    }
+  });
+
+  els.sharedMembers.addEventListener('click', async event => {
+    const responseButton = event.target.closest('.accept-share-btn, .decline-share-btn');
+    if (responseButton) {
+      const accept = responseButton.classList.contains('accept-share-btn');
+      if (accept && !window.confirm('Accept this shared inventory? Existing tools and locations will become available to this account.')) return;
+      responseButton.disabled = true;
+      try {
+        const { error } = await supabaseClient.rpc('respond_inventory_share', {
+          owner_id: responseButton.dataset.ownerId,
+          accept_share: accept
+        });
+        if (error) throw error;
+        await enterApp(currentUser);
+        showSharingMessage(accept ? 'Shared inventory accepted. Existing tools and locations are now available.' : 'Sharing request declined.', 'success');
+      } catch (error) {
+        showSharingMessage(`Could not respond to invitation: ${error.message}`, 'error');
+        responseButton.disabled = false;
+      }
+      return;
+    }
+
+    const button = event.target.closest('.revoke-share-btn');
+    if (!button) return;
+    const member = sharedMembers.find(item => item.user_id === button.dataset.memberId);
+    if (!member || !window.confirm(`Remove ${member.email}'s access to your shared tools and locations?`)) return;
+    button.disabled = true;
+    showSharingMessage('');
+    try {
+      const { error } = await supabaseClient.rpc('revoke_inventory_share', { member_id: member.user_id });
+      if (error) throw error;
+      await loadShareState();
+      await loadCloudTools();
+      await loadJobLocations();
+      showSharingMessage(`${member.email}'s access was removed.`, 'success');
+    } catch (error) {
+      showSharingMessage(`Could not remove access: ${error.message}`, 'error');
+      button.disabled = false;
     }
   });
 
