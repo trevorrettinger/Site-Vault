@@ -167,6 +167,11 @@
     gap: 12px;
   }
   .field { display: flex; flex-direction: column; gap: 5px; }
+  .location-select-row { display: flex; gap: 6px; }
+  .location-select-row select { flex: 1; min-width: 0; }
+  .location-photos { margin-top: 16px; }
+  .location-photos summary { cursor: pointer; font-weight: 600; }
+  .location-photos[open] summary { margin-bottom: 8px; }
   .field label { font-size: 12px; color: var(--muted); font-weight: 600; }
   .field input, .field select, .field textarea {
     background: var(--bg);
@@ -551,15 +556,17 @@
         </div>
         <div class="field">
           <label for="jobLocationSelect">Saved job location</label>
-          <select id="jobLocationSelect"><option value="">Choose a saved location</option></select>
-          <button type="button" id="refreshJobLocationsBtn">Refresh saved locations</button>
+          <div class="location-select-row">
+            <select id="jobLocationSelect"><option value="">Choose a saved location</option></select>
+            <button type="button" id="refreshJobLocationsBtn" aria-label="Refresh saved locations" title="Refresh saved locations">Refresh</button>
+          </div>
           <span id="jobLocationSelectStatus" class="status-msg" role="status" aria-live="polite"></span>
           <label for="toolLocation">Jobsite / GPS Location</label>
           <div style="display:flex; gap:6px;">
             <input id="toolLocation" type="text" placeholder="Site address or coordinates" style="flex:1;" />
             <button type="button" id="gpsBtn" title="Get GPS coordinates and look up the address">GPS + Address</button>
           </div>
-          <small class="photo-help">GPS + Address looks up your approximate current address using your Google Maps key in Settings. Review the result before saving. Mobile data charges may apply; lookups are billed to the Google Cloud project for your key.</small>
+          <small class="photo-help">GPS uses your Google Maps key; data and lookup charges may apply. Review the address before saving.</small>
           <span class="status-msg" id="gpsStatus" role="status" aria-live="polite"></span>
         </div>
       </div>
@@ -573,13 +580,14 @@
         <button type="button" id="clearFormBtn">Clear</button>
       </div>
       <div id="toolSaveStatus" class="admin-message" role="status" aria-live="polite" hidden></div>
-      <h3 style="margin-top:18px;">Previously saved location photos</h3>
-      <p class="photo-help">Choose a saved location above to see its existing photos. New tool photos appear on tool cards.</p>
-      <div class="field" style="margin-top:12px;">
+      <details class="location-photos">
+        <summary>Previously saved location photos</summary>
+        <div class="field">
         <span id="jobLocationPhotoSelection" class="photo-help" role="status" aria-live="polite"></span>
         <span id="jobLocationPhotoStatus" class="status-msg" role="status" aria-live="polite"></span>
         <div id="jobLocationPhotos" class="admin-users"></div>
-      </div>
+        </div>
+      </details>
       </fieldset>
     </form>
   </section>
@@ -1147,9 +1155,9 @@
             <button type="button" class="danger delete-location-photo-btn" data-photo-id="${escapeHtml(photo.id)}">Delete photo</button>
           </div>`;
         }).join('')
-      : `<div class="meta">${els.jobLocationSelect.value
-        ? 'No photos saved for this job location yet.'
-        : 'Choose a saved job location above to view photos.'}</div>`;
+      : (els.jobLocationSelect.value
+        ? '<div class="meta">No photos saved for this job location.</div>'
+        : '');
   }
 
   async function loadJobLocationPhotos() {
