@@ -529,6 +529,8 @@
         <div class="field">
           <label for="jobLocationSelect">Saved job location</label>
           <select id="jobLocationSelect"><option value="">Choose a saved location</option></select>
+          <button type="button" id="refreshJobLocationsBtn">Refresh saved locations</button>
+          <span id="jobLocationSelectStatus" class="status-msg" role="status" aria-live="polite"></span>
           <label for="toolLocation">Jobsite / GPS Location</label>
           <div style="display:flex; gap:6px;">
             <input id="toolLocation" type="text" placeholder="Site address or coordinates" style="flex:1;" />
@@ -662,6 +664,8 @@
     jobLocationMessage: document.getElementById('jobLocationMessage'),
     jobLocationList: document.getElementById('jobLocationList'),
     jobLocationSelect: document.getElementById('jobLocationSelect'),
+    refreshJobLocationsBtn: document.getElementById('refreshJobLocationsBtn'),
+    jobLocationSelectStatus: document.getElementById('jobLocationSelectStatus'),
     jobLocationPhotoLocation: document.getElementById('jobLocationPhotoLocation'),
     jobLocationPhotoInput: document.getElementById('jobLocationPhotoInput'),
     takeJobLocationPhotoBtn: document.getElementById('takeJobLocationPhotoBtn'),
@@ -733,6 +737,7 @@
   let currentUser = null;
   let sharedOwnerId = null;
   let jobLocations = [];
+  let loadedLocationsOwnerId = null;
   let jobLocationPhotos = [];
   let pendingJobLocationPhoto = '';
   let locationLoadVersion = 0;
@@ -992,9 +997,15 @@
     return location.address ? `${location.name} — ${location.address}` : location.name;
   }
 
-  function renderJobLocations() {
+  function renderToolLocationOptions() {
     els.jobLocationSelect.replaceChildren(new Option('Choose a saved location', ''));
     jobLocations.forEach(location => els.jobLocationSelect.add(new Option(formatJobLocation(location), location.id)));
+    const selected = jobLocations.find(location => formatJobLocation(location) === els.toolLocation.value);
+    els.jobLocationSelect.value = selected?.id || '';
+  }
+
+  function renderJobLocations() {
+    renderToolLocationOptions();
     const galleryLocationId = els.jobLocationPhotoLocation.value;
     els.jobLocationPhotoLocation.replaceChildren(new Option('Choose a saved job location', ''));
     jobLocations.forEach(location => els.jobLocationPhotoLocation.add(
@@ -1003,8 +1014,6 @@
     els.jobLocationPhotoLocation.value = jobLocations.some(location => location.id === galleryLocationId)
       ? galleryLocationId : '';
     renderJobLocationPhotos();
-    const selected = jobLocations.find(location => formatJobLocation(location) === els.toolLocation.value);
-    els.jobLocationSelect.value = selected?.id || '';
     els.jobLocationList.innerHTML = jobLocations.length
       ? jobLocations.map(location => `
           <div class="admin-user">
@@ -1038,6 +1047,7 @@
     const locationId = els.jobLocationPhotoLocation.value;
     jobLocationPhotos = [];
     renderJobLocationPhotos();
+    els.jobLocationPhotoStatus.textContent = '';
     if (!locationId || !shareStateReady) return;
     els.jobLocationPhotoStatus.textContent = 'Loading jobsite photos...';
     try {
@@ -1060,10 +1070,18 @@
     if (!currentUser || !shareStateReady) return;
     const version = ++locationLoadVersion;
     const ownerId = locationOwnerId();
-    jobLocations = [];
-    renderJobLocations();
+    if (loadedLocationsOwnerId !== ownerId) {
+      jobLocations = [];
+      jobLocationPhotos = [];
+      jobLocationPhotoLoadVersion++;
+      els.jobLocationPhotoStatus.textContent = '';
+      renderJobLocations();
+      loadedLocationsOwnerId = null;
+    }
     els.addJobLocationBtn.disabled = true;
     els.jobLocationSelect.disabled = true;
+    els.refreshJobLocationsBtn.disabled = true;
+    els.jobLocationSelectStatus.textContent = 'Loading saved locations...';
     showLocationMessage('');
     try {
       const { data, error } = await supabaseClient.from('job_locations')
@@ -1071,15 +1089,19 @@
       if (error) throw error;
       if (version !== locationLoadVersion) return;
       jobLocations = data;
+      loadedLocationsOwnerId = ownerId;
       renderJobLocations();
-      await loadJobLocationPhotos();
+      els.jobLocationSelectStatus.textContent = data.length ? '' : 'No saved locations for this inventory yet.';
+      loadJobLocationPhotos();
     } catch (error) {
       if (version !== locationLoadVersion) return;
       showLocationMessage(`Could not load job locations: ${error.message}`, 'error');
+      els.jobLocationSelectStatus.textContent = `Could not refresh locations: ${error.message}`;
     } finally {
       if (version === locationLoadVersion) {
         els.addJobLocationBtn.disabled = false;
         els.jobLocationSelect.disabled = false;
+        els.refreshJobLocationsBtn.disabled = false;
       }
     }
   }
@@ -1121,6 +1143,7 @@
     els.saveToolBtn.disabled = true;
     els.addJobLocationBtn.disabled = true;
     els.jobLocationSelect.disabled = true;
+    els.refreshJobLocationsBtn.disabled = true;
     els.authView.hidden = true;
     els.appShell.hidden = false;
     els.userLabel.textContent = user.email || '';
@@ -1162,6 +1185,8 @@
       els.saveToolBtn.disabled = true;
       els.addJobLocationBtn.disabled = true;
       els.jobLocationSelect.disabled = true;
+      els.refreshJobLocationsBtn.disabled = true;
+      els.jobLocationSelectStatus.textContent = `Could not load inventory: ${error.message}`;
       els.localImportPanel.hidden = true;
       renderLoadError(error);
       showMessage(els.appMessage, `Could not load inventory: ${error.message}`, 'error');
@@ -1272,6 +1297,7 @@
       sharedOwnerId = null;
       shareStateReady = false;
       jobLocations = [];
+      loadedLocationsOwnerId = null;
       jobLocationPhotos = [];
       pendingJobLocationPhoto = '';
       jobLocationPhotoLoadVersion++;
@@ -1282,6 +1308,7 @@
       els.jobLocationPhotoPreview.style.display = 'none';
       els.saveJobLocationPhotoBtn.disabled = true;
       els.jobLocationPhotoStatus.textContent = '';
+      els.jobLocationSelectStatus.textContent = '';
       els.jobLocationName.value = '';
       els.jobLocationAddress.value = '';
       showLocationMessage('');
@@ -1363,6 +1390,7 @@
       els.gpsStatus.textContent = '';
     }
   });
+  els.refreshJobLocationsBtn.addEventListener('click', () => loadJobLocations());
   els.toolLocation.addEventListener('input', () => {
     locationUpdateVersion++;
     const location = jobLocations.find(item => formatJobLocation(item) === els.toolLocation.value);
@@ -1396,14 +1424,16 @@
       els.jobLocationName.value = '';
       els.jobLocationAddress.value = '';
       if (locationOwnerId() === ownerId) {
+        loadedLocationsOwnerId = ownerId;
         jobLocations = [...jobLocations.filter(item => item.id !== savedLocation.id), savedLocation]
           .sort((a, b) => a.name.localeCompare(b.name));
         renderJobLocations();
+        els.jobLocationSelectStatus.textContent = '';
       }
       showLocationMessage(`Saved "${name}".`, 'success');
       if (locationOwnerId() === ownerId && !pendingJobLocationPhoto) {
         els.jobLocationPhotoLocation.value = savedLocation.id;
-        await loadJobLocationPhotos();
+        loadJobLocationPhotos();
       }
     } catch (error) {
       const message = error.code === '23505'
