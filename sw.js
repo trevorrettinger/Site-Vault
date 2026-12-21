@@ -1,4 +1,4 @@
-const CACHE_NAME = 'jobsite-toolvault-shell-v19';
+const CACHE_NAME = 'jobsite-toolvault-shell-v20';
 const APP_ASSETS = [
   './',
   './index.html',

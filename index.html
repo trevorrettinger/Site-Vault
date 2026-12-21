@@ -516,7 +516,7 @@
           <span class="status-msg" id="scanStatus"></span>
         </div>
         <div class="field">
-          <label for="jobLocationSelect">Saved job location for tool and photos</label>
+          <label for="jobLocationSelect">Saved job location</label>
           <select id="jobLocationSelect"><option value="">Choose a saved location</option></select>
           <button type="button" id="refreshJobLocationsBtn">Refresh saved locations</button>
           <span id="jobLocationSelectStatus" class="status-msg" role="status" aria-live="polite"></span>
@@ -543,25 +543,19 @@
         <label for="toolNotes">Notes</label>
         <textarea id="toolNotes" placeholder="Battery pack, jobsite bay, condition, or receipt notes..."></textarea>
       </div>
-      <h3 style="margin-top:18px;">Jobsite photos</h3>
-      <p class="photo-help">Choose a saved job location above. Save Tool saves a jobsite photo separately from the tool photo.</p>
-      <div class="field" style="margin-top:12px;">
-        <span id="jobLocationPhotoSelection" class="photo-help" role="status" aria-live="polite"></span>
-        <input id="jobLocationPhotoInput" type="file" accept="image/*" capture="environment" aria-label="Jobsite photo" hidden />
-        <div class="photo-actions">
-          <button type="button" class="primary" id="takeJobLocationPhotoBtn">Take or choose jobsite photo</button>
-          <button type="button" id="removeJobLocationPhotoBtn" hidden>Remove jobsite photo</button>
-        </div>
-        <img id="jobLocationPhotoPreview" class="photo-preview" alt="Jobsite photo preview" />
-        <span id="jobLocationPhotoStatus" class="status-msg" role="status" aria-live="polite"></span>
-        <div id="jobLocationPhotos" class="admin-users"></div>
-      </div>
       <div class="row-actions">
         <button type="submit" class="primary" id="saveToolBtn">Save Tool</button>
         <button type="button" id="cancelEditBtn" style="display:none;">Cancel Edit</button>
         <button type="button" id="clearFormBtn">Clear</button>
       </div>
       <div id="toolSaveStatus" class="admin-message" role="status" aria-live="polite" hidden></div>
+      <h3 style="margin-top:18px;">Previously saved location photos</h3>
+      <p class="photo-help">Choose a saved location above to see its existing photos. New tool photos appear on tool cards.</p>
+      <div class="field" style="margin-top:12px;">
+        <span id="jobLocationPhotoSelection" class="photo-help" role="status" aria-live="polite"></span>
+        <span id="jobLocationPhotoStatus" class="status-msg" role="status" aria-live="polite"></span>
+        <div id="jobLocationPhotos" class="admin-users"></div>
+      </div>
       </fieldset>
     </form>
   </section>
@@ -672,10 +666,6 @@
     refreshJobLocationsBtn: document.getElementById('refreshJobLocationsBtn'),
     jobLocationSelectStatus: document.getElementById('jobLocationSelectStatus'),
     jobLocationPhotoSelection: document.getElementById('jobLocationPhotoSelection'),
-    jobLocationPhotoInput: document.getElementById('jobLocationPhotoInput'),
-    takeJobLocationPhotoBtn: document.getElementById('takeJobLocationPhotoBtn'),
-    removeJobLocationPhotoBtn: document.getElementById('removeJobLocationPhotoBtn'),
-    jobLocationPhotoPreview: document.getElementById('jobLocationPhotoPreview'),
     jobLocationPhotoStatus: document.getElementById('jobLocationPhotoStatus'),
     jobLocationPhotos: document.getElementById('jobLocationPhotos'),
     adminPanel: document.getElementById('adminPanel'),
@@ -746,12 +736,6 @@
   let jobLocations = [];
   let loadedLocationsOwnerId = null;
   let jobLocationPhotos = [];
-  let pendingJobLocationPhoto = '';
-  let pendingPhotoLocationId = '';
-  let pendingPhotoId = '';
-  let photoChoiceLocationId = '';
-  let jobLocationPhotoPreparationVersion = 0;
-  let jobLocationPhotoPreparing = false;
   let toolSaveVersion = 0;
   let toolSaveInProgress = false;
   let pendingNewToolId = '';
@@ -761,6 +745,8 @@
   let shareStateReady = false;
   let isSignUpMode = false;
   let currentPhotoDataUrl = '';
+  let toolPhotoVersion = 0;
+  let toolPhotoPreparing = false;
   let photoRemoved = false;
   let gpsAddressResolved = false;
   let deferredInstallPrompt = null;
@@ -1037,23 +1023,8 @@
 
   function updateJobLocationPhotoSelection() {
     const location = jobLocations.find(item => item.id === els.jobLocationSelect.value);
-    els.jobLocationPhotoSelection.textContent = pendingJobLocationPhoto && location?.id !== pendingPhotoLocationId
-      ? 'Photo is for another location. Select its original location or remove the photo.'
-      : location ? `Photos for: ${formatJobLocation(location)}` : 'Choose a saved job location above.';
-  }
-
-  function clearPendingJobLocationPhoto() {
-    jobLocationPhotoPreparationVersion++;
-    jobLocationPhotoPreparing = false;
-    pendingJobLocationPhoto = '';
-    pendingPhotoLocationId = '';
-    pendingPhotoId = '';
-    photoChoiceLocationId = '';
-    els.jobLocationPhotoInput.value = '';
-    els.jobLocationPhotoPreview.removeAttribute('src');
-    els.jobLocationPhotoPreview.style.display = 'none';
-    els.removeJobLocationPhotoBtn.hidden = true;
-    updateJobLocationPhotoSelection();
+    els.jobLocationPhotoSelection.textContent = location
+      ? `Photos for: ${formatJobLocation(location)}` : 'Choose a saved job location above.';
   }
 
   function renderJobLocationPhotos() {
@@ -1063,8 +1034,8 @@
             && /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/i.test(photo.photo);
           if (!validPhoto) return '';
           return `<div class="admin-user">
-            <button type="button" class="location-gallery-photo tool-photo-button" data-photo-id="${escapeHtml(photo.id)}" aria-label="Expand jobsite photo">
-              <img class="tool-thumb" src="${photo.photo}" alt="Jobsite photo" />
+            <button type="button" class="location-gallery-photo tool-photo-button" data-photo-id="${escapeHtml(photo.id)}" aria-label="Expand location photo">
+              <img class="tool-thumb" src="${photo.photo}" alt="Location photo" />
             </button>
             <button type="button" class="danger delete-location-photo-btn" data-photo-id="${escapeHtml(photo.id)}">Delete photo</button>
           </div>`;
@@ -1081,7 +1052,7 @@
     renderJobLocationPhotos();
     els.jobLocationPhotoStatus.textContent = '';
     if (!locationId || !shareStateReady) return;
-    els.jobLocationPhotoStatus.textContent = 'Loading jobsite photos...';
+    els.jobLocationPhotoStatus.textContent = 'Loading location photos...';
     try {
       const { data, error } = await supabaseClient.from('job_location_photos')
         .select('id, user_id, photo, created_at')
@@ -1094,7 +1065,7 @@
       els.jobLocationPhotoStatus.textContent = '';
     } catch (error) {
       if (version !== jobLocationPhotoLoadVersion) return;
-      els.jobLocationPhotoStatus.textContent = `Could not load jobsite photos: ${error.message}`;
+      els.jobLocationPhotoStatus.textContent = `Could not load location photos: ${error.message}`;
     }
   }
 
@@ -1334,7 +1305,6 @@
       toolSaveVersion++;
       toolSaveInProgress = false;
       els.toolFormFields.disabled = false;
-      clearPendingJobLocationPhoto();
       jobLocationPhotoLoadVersion++;
       locationLoadVersion++;
       renderJobLocations();
@@ -1471,7 +1441,7 @@
         els.jobLocationSelectStatus.textContent = '';
       }
       showLocationMessage(`Saved "${name}".`, 'success');
-      if (locationOwnerId() === ownerId && !pendingJobLocationPhoto && !els.toolLocation.value) {
+      if (locationOwnerId() === ownerId && !els.toolLocation.value) {
         locationUpdateVersion++;
         gpsAddressResolved = false;
         els.gpsStatus.textContent = '';
@@ -1521,68 +1491,20 @@
     }
   });
 
-  els.takeJobLocationPhotoBtn.addEventListener('click', () => {
-    if (!els.jobLocationSelect.value) {
-      els.jobLocationPhotoStatus.textContent = 'Choose a saved job location first.';
-      return;
-    }
-    photoChoiceLocationId = els.jobLocationSelect.value;
-    els.jobLocationPhotoInput.click();
-  });
-  els.removeJobLocationPhotoBtn.addEventListener('click', () => {
-    clearPendingJobLocationPhoto();
-    els.jobLocationPhotoStatus.textContent = 'Jobsite photo removed.';
-  });
-  els.jobLocationPhotoInput.addEventListener('change', async () => {
-    const file = els.jobLocationPhotoInput.files?.[0];
-    if (!file) return;
-    const locationId = photoChoiceLocationId;
-    const userId = currentUser?.id;
-    const version = ++jobLocationPhotoPreparationVersion;
-    if (!locationId || !userId) {
-      els.jobLocationPhotoStatus.textContent = 'Choose a saved job location first.';
-      return;
-    }
-    if (!file.type.startsWith('image/')) {
-      els.jobLocationPhotoStatus.textContent = 'Choose an image file.';
-      els.jobLocationPhotoInput.value = '';
-      return;
-    }
-    jobLocationPhotoPreparing = true;
-    els.jobLocationPhotoStatus.textContent = 'Preparing jobsite photo...';
-    try {
-      const photo = await resizeImageToDataUrl(file);
-      if (version !== jobLocationPhotoPreparationVersion || !currentUser || currentUser.id !== userId) return;
-      pendingJobLocationPhoto = photo;
-      pendingPhotoLocationId = locationId;
-      pendingPhotoId = crypto.randomUUID();
-      els.jobLocationPhotoPreview.src = pendingJobLocationPhoto;
-      els.jobLocationPhotoPreview.style.display = 'block';
-      els.removeJobLocationPhotoBtn.hidden = false;
-      updateJobLocationPhotoSelection();
-      els.jobLocationPhotoStatus.textContent = 'Photo ready. Tap Save Tool to save it.';
-    } catch (error) {
-      if (version !== jobLocationPhotoPreparationVersion) return;
-      clearPendingJobLocationPhoto();
-      els.jobLocationPhotoStatus.textContent = `Could not prepare photo: ${error.message}`;
-    } finally {
-      if (version === jobLocationPhotoPreparationVersion) jobLocationPhotoPreparing = false;
-    }
-  });
   els.jobLocationPhotos.addEventListener('click', async event => {
     const photoButton = event.target.closest('.location-gallery-photo');
     if (photoButton) {
       const photo = jobLocationPhotos.find(item => item.id === photoButton.dataset.photoId);
       if (!photo) return;
       els.expandedToolPhoto.src = photo.photo;
-      els.expandedToolPhoto.alt = 'Jobsite photo';
+      els.expandedToolPhoto.alt = 'Location photo';
       els.photoDialog.showModal();
       return;
     }
     const deleteButton = event.target.closest('.delete-location-photo-btn');
     if (!deleteButton) return;
     const photo = jobLocationPhotos.find(item => item.id === deleteButton.dataset.photoId);
-    if (!photo || !window.confirm('Delete this jobsite photo?')) return;
+    if (!photo || !window.confirm('Delete this location photo?')) return;
     deleteButton.disabled = true;
     try {
       const { error } = await supabaseClient.from('job_location_photos')
@@ -1657,26 +1579,39 @@
   els.toolPhoto.addEventListener('change', async (e) => {
     const file = e.target.files && e.target.files[0];
     if (!file) return;
+    const version = ++toolPhotoVersion;
+    toolPhotoPreparing = false;
+    els.scanSerialBtn.disabled = false;
     if (!file.type.startsWith('image/')) {
       els.scanStatus.textContent = 'Choose an image file for the tool photo.';
       els.toolPhoto.value = '';
       return;
     }
+    toolPhotoPreparing = true;
+    els.scanStatus.textContent = 'Preparing tool photo...';
     try {
-      currentPhotoDataUrl = await resizeImageToDataUrl(file);
+      const photo = await resizeImageToDataUrl(file);
+      if (version !== toolPhotoVersion) return;
+      currentPhotoDataUrl = photo;
+      toolPhotoPreparing = false;
       photoRemoved = false;
       els.photoPreview.src = currentPhotoDataUrl;
       els.photoPreview.style.display = 'block';
       els.removePhotoBtn.hidden = false;
       els.scanStatus.textContent = 'Photo ready. Reading tool details...';
-      await scanToolPhoto();
+      await scanToolPhoto(version);
     } catch (error) {
+      if (version !== toolPhotoVersion) return;
+      toolPhotoPreparing = false;
       els.scanStatus.textContent = `Could not read image: ${error.message}`;
     }
   });
 
   els.takePhotoBtn.addEventListener('click', () => els.toolPhoto.click());
   els.removePhotoBtn.addEventListener('click', () => {
+    toolPhotoVersion++;
+    toolPhotoPreparing = false;
+    els.scanSerialBtn.disabled = false;
     currentPhotoDataUrl = '';
     photoRemoved = true;
     els.toolPhoto.value = '';
@@ -1729,7 +1664,7 @@
     gpsAddressResolved = false;
   });
 
-  async function scanToolPhoto() {
+  async function scanToolPhoto(version) {
     const apiKey = (localStorage.getItem(API_KEY_STORAGE) || '').trim();
     if (!apiKey) {
       els.scanStatus.textContent = 'Photo ready to save. Add a Gemini API key in Settings to fill tool details automatically.';
@@ -1762,6 +1697,7 @@
         throw new Error(errorBody?.error?.message || `Gemini request failed (HTTP ${resp.status}).`);
       }
       const data = await resp.json();
+      if (version !== toolPhotoVersion || toolSaveInProgress) return false;
       const text = (data.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
       const details = JSON.parse(text);
       const validCategories = Array.from(els.toolCategory.options, option => option.value);
@@ -1787,10 +1723,11 @@
         : 'No tool details could be read. Enter them manually; the photo is ready to save.';
       return foundDetails;
     } catch (err) {
+      if (version !== toolPhotoVersion) return false;
       els.scanStatus.textContent = `AI scan failed: ${err.message} The photo is ready to save; enter details manually.`;
       return false;
     } finally {
-      els.scanSerialBtn.disabled = false;
+      if (version === toolPhotoVersion) els.scanSerialBtn.disabled = false;
     }
   }
 
@@ -1804,8 +1741,10 @@
 
   function resetForm() {
     locationUpdateVersion++;
+    toolPhotoVersion++;
+    toolPhotoPreparing = false;
+    els.scanSerialBtn.disabled = false;
     els.toolForm.reset();
-    clearPendingJobLocationPhoto();
     pendingNewToolId = '';
     els.toolSaveStatus.hidden = true;
     els.toolSaveStatus.textContent = '';
@@ -1837,11 +1776,10 @@
     if (toolSaveInProgress || !currentUser || !shareStateReady) return;
     const name = els.toolName.value.trim();
     if (!name) return;
-    if (jobLocationPhotoPreparing) {
-      els.jobLocationPhotoStatus.textContent = 'Wait for the jobsite photo to finish preparing.';
+    if (toolPhotoPreparing) {
+      els.scanStatus.textContent = 'Wait for the tool photo to finish preparing.';
       return;
     }
-
     const existingId = els.editId.value;
     const existingItem = existingId
       ? tools.find(t => t.id === existingId && t.userId === els.editOwnerId.value)
@@ -1866,49 +1804,22 @@
       updatedAt: new Date().toISOString()
     };
 
-    const location = jobLocations.find(item => item.id === els.jobLocationSelect.value);
-    if (pendingJobLocationPhoto && (!location || location.id !== pendingPhotoLocationId ||
-        location.user_id !== record.userId)) {
-      els.jobLocationPhotoStatus.textContent = 'Select the original job location and its inventory, or remove the jobsite photo.';
-      return;
-    }
-    const photo = pendingJobLocationPhoto ? {
-      id: pendingPhotoId,
-      location_id: location.id,
-      user_id: location.user_id,
-      photo: pendingJobLocationPhoto
-    } : null;
     const version = ++toolSaveVersion;
     toolSaveInProgress = true;
     els.toolFormFields.disabled = true;
     els.toolSaveStatus.hidden = false;
     els.toolSaveStatus.className = 'admin-message';
     els.toolSaveStatus.textContent = 'Saving tool...';
-    let toolWasSaved = false;
     try {
       const savedTool = await saveCloudTool(record);
       if (version !== toolSaveVersion) return;
-      toolWasSaved = true;
       if (existingItem) {
         tools = tools.map(t => (t.id === existingId && t.userId === existingItem.userId ? savedTool : t));
       } else {
         tools.unshift(savedTool);
       }
       render();
-      if (photo) {
-        els.editId.value = savedTool.id;
-        els.editOwnerId.value = savedTool.userId;
-        els.formHeading.textContent = 'Edit Tool';
-        els.saveToolBtn.textContent = 'Update Tool';
-        els.cancelEditBtn.style.display = 'inline-flex';
-        els.toolSaveStatus.textContent = 'Tool saved. Saving jobsite photo...';
-        const { error } = await supabaseClient.from('job_location_photos')
-          .upsert(photo, { onConflict: 'id' });
-        if (error) throw error;
-        if (version !== toolSaveVersion) return;
-      }
-      const successMessage = photo ? 'Tool and jobsite photo saved.' :
-        gpsAddressResolved ? 'Tool and jobsite address saved.' : 'Tool saved.';
+      const successMessage = gpsAddressResolved ? 'Tool and jobsite address saved.' : 'Tool saved.';
       resetForm();
       els.toolSaveStatus.hidden = false;
       els.toolSaveStatus.className = 'admin-message success';
@@ -1916,9 +1827,7 @@
       showMessage(els.appMessage, successMessage, 'success');
     } catch (error) {
       if (version !== toolSaveVersion) return;
-      const message = toolWasSaved
-        ? `Tool saved, but the jobsite photo could not be saved: ${error.message}. Tap Update Tool to retry.`
-        : `Could not save tool: ${error.message}`;
+      const message = `Could not save tool: ${error.message}`;
       els.toolSaveStatus.hidden = false;
       els.toolSaveStatus.className = 'admin-message';
       els.toolSaveStatus.textContent = message;
@@ -2028,6 +1937,10 @@
         deleteButton.disabled = false;
       }
     } else if (e.target.classList.contains('edit-btn')) {
+      toolPhotoVersion++;
+      toolPhotoPreparing = false;
+      els.scanSerialBtn.disabled = false;
+      els.toolPhoto.value = '';
       els.editId.value = item.id;
       els.editOwnerId.value = item.userId;
       els.formHeading.textContent = 'Edit Tool';
