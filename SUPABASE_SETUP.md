@@ -20,8 +20,6 @@ The app uses Supabase email/password authentication. Inventory rows are private 
 
 To update an existing installation, run the current `supabase/schema.sql` again in the SQL Editor before publishing the updated app. The schema preserves existing tools and their location text.
 
-To share an inventory, the other person must first create and confirm their own account. The inventory owner then enters that account's email under **Share inventory**. The other person signs in and accepts the invitation there; no email invitation is sent. Once accepted, members have full access to the owner's tools and saved job locations; the owner can remove access at any time. A member can belong to one shared inventory and cannot share it onward. Members' pre-existing personal tools remain their own. Sign out and back in to refresh changes to sharing.
-
 Use **Manage job locations** to add, edit, or delete job names and addresses, then select one in the tool form. The name and address appear in the dropdown and on the tool card. Manual entry and GPS remain available. Locations are stored as text on each tool, so editing or deleting a saved location does not change existing tools. Older saved locations without an address can be edited to add one. Administrators manage locations for the inventory selected in the tool form.
 
-The schema grants access to a user's own rows, their shared inventory, or, for admins, all rows. Admin account invitations and deletions go through the Edge Function, which validates the signed-in user's trusted admin claim. Removing an account also deletes that account's inventory.
+The schema grants access to a user's own rows or, for admins, all rows. Admin account invitations and deletions go through the Edge Function, which validates the signed-in user's trusted admin claim. Removing an account also deletes that account's inventory.
