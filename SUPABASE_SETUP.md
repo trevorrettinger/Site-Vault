@@ -20,7 +20,7 @@ The app uses Supabase email/password authentication. Inventory rows are private 
 
 To update an existing installation, run the current `supabase/schema.sql` again in the SQL Editor before publishing the updated app. The schema preserves existing tools and their location text.
 
-Use **Manage job locations** to add, edit, or delete job names and addresses, then select one in the tool form. The name and address appear in the dropdown and on the tool card. Manual entry and GPS remain available. Locations are stored as text on each tool, so editing or deleting a saved location does not change existing tools. Older saved locations without an address can be edited to add one. Administrators manage locations for the inventory selected in the tool form.
+Use **Manage job locations** to enter a job name and address and select **Save location**. You can edit or delete saved locations, then select one in the tool form. The name and address appear in the dropdown and on the tool card. Manual entry and GPS remain available. Locations are stored as text on each tool, so editing or deleting a saved location does not change existing tools. Older saved locations without an address can be edited to add one. Administrators manage locations for the inventory selected in the tool form.
 
 Select a saved job location in **Manage job locations**, capture a photo, and choose **Save photo to location**. These photos are separate from tool photos, visible to authorized inventory members, and are deleted automatically if their saved location is deleted. Run the current `supabase/schema.sql` in the SQL Editor to create the private `job_location_photos` table before using this feature.
 
