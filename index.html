@@ -215,6 +215,34 @@
     font-size: 11px;
     text-align: center;
   }
+  .tool-photo-button {
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+  .tool-photo-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  .photo-dialog {
+    position: fixed;
+    margin: auto;
+    width: min(94vw, 900px);
+    max-width: 94vw;
+    max-height: 92vh;
+    padding: 16px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: var(--text);
+  }
+  .photo-dialog::backdrop { background: rgba(2, 6, 23, 0.85); }
+  .photo-dialog img {
+    display: block;
+    max-width: 100%;
+    max-height: 75vh;
+    width: auto;
+    height: auto;
+    margin: 12px auto 0;
+    object-fit: contain;
+  }
   .tool-title { font-size: 16px; font-weight: 700; }
   .pill {
     display: inline-block;
@@ -546,6 +574,10 @@
     </div>
   </div>
 </div>
+<dialog id="photoDialog" class="photo-dialog" aria-label="Expanded tool photo">
+  <button type="button" id="closePhotoBtn" autofocus>Close</button>
+  <img id="expandedToolPhoto" alt="" />
+</dialog>
 <div class="modal-backdrop" id="installModal" role="dialog" aria-modal="true" aria-labelledby="installTitle">
   <div class="modal">
     <h2 id="installTitle" style="margin-bottom:10px;">Download Jobsite ToolVault</h2>
@@ -630,6 +662,9 @@
     toolOwnerField: document.getElementById('toolOwnerField'),
     toolOwner: document.getElementById('toolOwner'),
     toolList: document.getElementById('toolList'),
+    photoDialog: document.getElementById('photoDialog'),
+    closePhotoBtn: document.getElementById('closePhotoBtn'),
+    expandedToolPhoto: document.getElementById('expandedToolPhoto'),
     statTotal: document.getElementById('statTotal'),
     statActive: document.getElementById('statActive'),
     statFlagged: document.getElementById('statFlagged'),
@@ -1025,6 +1060,7 @@
     try {
       const { error } = await supabaseClient.auth.signOut();
       if (error) throw error;
+      if (els.photoDialog.open) els.photoDialog.close();
       currentUser = null;
       tools = [];
       profiles = [];
@@ -1392,7 +1428,7 @@
         ? t.photo
         : '';
       const thumb = photoSrc
-        ? `<img class="tool-thumb" src="${photoSrc}" alt="${escapeHtml(t.name)}" />`
+        ? `<button type="button" class="tool-photo-button" aria-label="Expand photo of ${escapeHtml(t.name)}"><img class="tool-thumb" src="${photoSrc}" alt="" /></button>`
         : `<div class="tool-thumb">No Photo</div>`;
       const when = t.updatedAt ? new Date(t.updatedAt).toLocaleString() : '';
       const ownerEmail = isAdmin()
@@ -1431,7 +1467,12 @@
     const item = tools.find(t => t.id === id);
     if (!item) return;
 
-    if (e.target.classList.contains('del-btn')) {
+    const photoButton = e.target.closest('.tool-photo-button');
+    if (photoButton) {
+      els.expandedToolPhoto.src = photoButton.querySelector('img').src;
+      els.expandedToolPhoto.alt = item.name;
+      els.photoDialog.showModal();
+    } else if (e.target.classList.contains('del-btn')) {
       const deleteButton = e.target;
       deleteButton.disabled = true;
       try {
@@ -1468,6 +1509,15 @@
       }
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
+  });
+
+  els.closePhotoBtn.addEventListener('click', () => els.photoDialog.close());
+  els.photoDialog.addEventListener('click', event => {
+    if (event.target === els.photoDialog) els.photoDialog.close();
+  });
+  els.photoDialog.addEventListener('close', () => {
+    els.expandedToolPhoto.removeAttribute('src');
+    els.expandedToolPhoto.alt = '';
   });
 
   [els.searchInput, els.filterStatus, els.filterCategory, els.filterOwner].forEach(el => {
