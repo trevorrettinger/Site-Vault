@@ -503,8 +503,8 @@
             <input id="toolLocation" type="text" placeholder="Site address or coordinates" style="flex:1;" />
             <button type="button" id="gpsBtn" title="Get GPS coordinates and look up the address">GPS + Address</button>
           </div>
-          <small class="photo-help">GPS + Address sends coordinates to Google for lookup. Mobile data charges may apply; lookups are billed to the Google Cloud project for your Maps API key. GPS itself normally has no separate charge.</small>
-          <span class="status-msg" id="gpsStatus"></span>
+          <small class="photo-help">GPS + Address looks up your approximate current address using your Google Maps key in Settings. Review the result before saving. Mobile data charges may apply; lookups are billed to the Google Cloud project for your key.</small>
+          <span class="status-msg" id="gpsStatus" role="status" aria-live="polite"></span>
         </div>
         <div class="field">
           <input id="toolPhoto" type="file" accept="image/*" capture="environment" hidden />
@@ -565,7 +565,7 @@
     <div class="field" style="margin-top:12px;">
       <label for="mapsApiKeyInput">Google Maps API Key (for GPS addresses)</label>
       <input id="mapsApiKeyInput" type="password" placeholder="Google Maps API key" autocomplete="off" />
-      <small style="color:var(--muted); margin-top:4px;">Each user must enter their own key for each browser or device. Address lookups are billed to the Google Cloud project associated with that key. The key is stored in this browser, not in your account, and is not secret from other people with access to this device. Enable billing and the Maps JavaScript API; restrict website keys to <code>https://trevorrettinger.github.io/Site-Vault/*</code>. If you saved a key before this update, enter it again.</small>
+      <small style="color:var(--muted); margin-top:4px;">Each user must enter their own key for each browser or device. Address lookups are billed to the Google Cloud project associated with that key. The key is stored in this browser, not in your account, and is not secret from other people with access to this device. Enable billing, the Maps JavaScript API, and the Geocoding API in the same project; restrict website keys to <code>https://trevorrettinger.github.io/Site-Vault/*</code> and allow both APIs. If you saved a key before this update, enter it again.</small>
     </div>
     <div class="row-actions" style="justify-content:flex-end; margin-top:18px;">
       <button type="button" id="closeSettingsBtn">Close</button>
@@ -735,9 +735,24 @@
     const apiKey = (localStorage.getItem(mapsKeyStorageForUser()) || '').trim();
     if (!apiKey) throw new Error('Add your own Google Maps API key in Settings to look up an address.');
     const maps = await loadGoogleMaps(apiKey);
-    const response = await new maps.Geocoder().geocode({
-      location: { lat: latitude, lng: longitude }
-    });
+    let response;
+    try {
+      response = await new maps.Geocoder().geocode({
+        location: { lat: latitude, lng: longitude }
+      });
+    } catch (error) {
+      const details = `${error?.code || ''} ${error?.message || error}`;
+      if (details.includes('ZERO_RESULTS')) {
+        throw new Error('Google Maps could not find an address here.');
+      }
+      if (details.includes('REQUEST_DENIED')) {
+        throw new Error('Google Maps denied the lookup. Enable billing, Maps JavaScript API, and Geocoding API, and check your key restrictions.');
+      }
+      if (details.includes('OVER_QUERY_LIMIT')) {
+        throw new Error('Google Maps lookup limit reached. Check the billing and quota for your key.');
+      }
+      throw new Error(`Google Maps address lookup failed: ${details.trim()}`);
+    }
     const address = response.results?.[0]?.formatted_address;
     if (!address) throw new Error('Google Maps did not find an address for these coordinates.');
     return address;
@@ -1243,7 +1258,7 @@
           const address = await reverseGeocode(latitude, longitude);
           els.toolLocation.value = `${address} (${lat}, ${lon})`;
           gpsAddressResolved = true;
-          els.gpsStatus.textContent = `Address found (GPS accuracy ±${acc}m). Tap Save Tool to save it with this jobsite.`;
+          els.gpsStatus.textContent = `Approximate address found (GPS accuracy ±${acc}m). Review it, then tap Save Tool.`;
         } catch (error) {
           els.gpsStatus.textContent = `${error.message} Coordinates were kept.`;
         }
