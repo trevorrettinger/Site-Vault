@@ -87,8 +87,11 @@ create table if not exists public.job_locations (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
   name text not null check (length(trim(name)) > 0),
+  address text not null default '',
   unique (user_id, name)
 );
+
+alter table public.job_locations add column if not exists address text not null default '';
 
 alter table public.job_locations enable row level security;
 revoke all on table public.job_locations from anon;
