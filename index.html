@@ -246,6 +246,7 @@
     margin: 12px auto 0;
     object-fit: contain;
   }
+  .photo-dialog .expanded-photo-status { display: table; margin: 12px auto 0; }
   .tool-title { font-size: 16px; font-weight: 700; }
   .pill {
     display: inline-block;
@@ -611,8 +612,9 @@
     </div>
   </div>
 </div>
-<dialog id="photoDialog" class="photo-dialog" aria-label="Expanded tool photo">
+<dialog id="photoDialog" class="photo-dialog" aria-label="Expanded photo">
   <button type="button" id="closePhotoBtn" autofocus>Close</button>
+  <span id="expandedPhotoStatus" class="pill expanded-photo-status" role="status" hidden></span>
   <img id="expandedToolPhoto" alt="" />
 </dialog>
 <div class="modal-backdrop" id="installModal" role="dialog" aria-modal="true" aria-labelledby="installTitle">
@@ -716,6 +718,7 @@
     toolList: document.getElementById('toolList'),
     photoDialog: document.getElementById('photoDialog'),
     closePhotoBtn: document.getElementById('closePhotoBtn'),
+    expandedPhotoStatus: document.getElementById('expandedPhotoStatus'),
     expandedToolPhoto: document.getElementById('expandedToolPhoto'),
     statTotal: document.getElementById('statTotal'),
     statActive: document.getElementById('statActive'),
@@ -763,6 +766,16 @@
   function mapsKeyStorageForUser() {
     if (!currentUser?.id) throw new Error('Sign in before configuring Google Maps.');
     return `${MAPS_API_KEY_STORAGE}:${currentUser.id}`;
+  }
+
+  function toolStatusLabel(status) {
+    return {
+      active: 'Active / On Site',
+      service: 'In Service',
+      missing: 'Missing / Stolen',
+      damaged: 'Damaged / Broken',
+      warehouse: 'In Warehouse'
+    }[status] || 'Active / On Site';
   }
 
   function loadGoogleMaps(apiKey) {
@@ -1504,6 +1517,7 @@
       if (!photo) return;
       els.expandedToolPhoto.src = photo.photo;
       els.expandedToolPhoto.alt = 'Location photo';
+      els.expandedPhotoStatus.hidden = true;
       els.photoDialog.showModal();
       return;
     }
@@ -1876,14 +1890,7 @@
     }
 
     els.toolList.innerHTML = filtered.map(t => {
-      const statusLabels = {
-        active: 'On Site',
-        service: 'In Service',
-        missing: 'Missing / Stolen',
-        damaged: 'Damaged / Broken',
-        warehouse: 'In Warehouse'
-      };
-      const statusLabel = statusLabels[t.status] || 'Active / On Site';
+      const statusLabel = toolStatusLabel(t.status);
       const photoSrc = typeof t.photo === 'string'
         && /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/i.test(t.photo)
         ? t.photo
@@ -1936,6 +1943,9 @@
     if (photoButton) {
       els.expandedToolPhoto.src = photoButton.querySelector('img').src;
       els.expandedToolPhoto.alt = item.name;
+      els.expandedPhotoStatus.textContent = toolStatusLabel(item.status);
+      els.expandedPhotoStatus.className = `pill expanded-photo-status ${['active', 'service', 'missing', 'damaged', 'warehouse'].includes(item.status) ? item.status : 'active'}`;
+      els.expandedPhotoStatus.hidden = false;
       els.photoDialog.showModal();
     } else if (e.target.classList.contains('del-btn')) {
       const deleteButton = e.target;
@@ -1989,6 +1999,8 @@
   els.photoDialog.addEventListener('close', () => {
     els.expandedToolPhoto.removeAttribute('src');
     els.expandedToolPhoto.alt = '';
+    els.expandedPhotoStatus.hidden = true;
+    els.expandedPhotoStatus.textContent = '';
   });
 
   [els.searchInput, els.filterStatus, els.filterCategory, els.filterOwner].forEach(el => {
