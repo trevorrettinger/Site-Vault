@@ -461,6 +461,11 @@
     <div id="jobLocationMessage" class="admin-message" role="status" aria-live="polite"></div>
     <div id="jobLocationList" class="admin-users"></div>
   </details>
+  <div class="field" style="margin-bottom:12px;">
+    <label for="filterLocation">View tools by job location</label>
+    <select id="filterLocation"><option value="">All locations</option></select>
+    <small class="photo-help">Locations match the name and address saved with each tool. Search and other filters affect the list, not the totals.</small>
+  </div>
   <section class="stats" aria-label="Inventory summary">
     <div class="stat-card">
       <div class="num" id="statTotal">0</div>
@@ -710,6 +715,7 @@
     scanSerialBtn: document.getElementById('scanSerialBtn'),
     scanStatus: document.getElementById('scanStatus'),
     searchInput: document.getElementById('searchInput'),
+    filterLocation: document.getElementById('filterLocation'),
     filterStatus: document.getElementById('filterStatus'),
     filterCategory: document.getElementById('filterCategory'),
     filterOwner: document.getElementById('filterOwner'),
@@ -1038,6 +1044,7 @@
             </span>
           </div>`).join('')
       : '<div class="meta">No saved job locations yet.</div>';
+    if (shareStateReady) render();
   }
 
   function updateJobLocationPhotoSelection() {
@@ -1326,6 +1333,7 @@
       els.toolFormFields.disabled = false;
       jobLocationPhotoLoadVersion++;
       locationLoadVersion++;
+      els.filterLocation.replaceChildren(new Option('All locations', ''));
       renderJobLocations();
       els.jobLocationPhotoStatus.textContent = '';
       els.jobLocationSelectStatus.textContent = '';
@@ -1866,26 +1874,47 @@
     const statusFilter = els.filterStatus.value;
     const catFilter = els.filterCategory.value;
     const ownerFilter = els.filterOwner.value;
+    const selectedLocation = els.filterLocation.value;
+    const locations = new Map();
+    const addLocation = (ownerId, label) => {
+      if (ownerId && label) locations.set(JSON.stringify([ownerId, label]), { ownerId, label });
+    };
+    jobLocations.forEach(location => addLocation(location.user_id, formatJobLocation(location)));
+    tools.forEach(tool => addLocation(tool.userId, tool.location));
+    els.filterLocation.replaceChildren(new Option('All locations', ''));
+    Array.from(locations.entries())
+      .sort((a, b) => a[1].label.localeCompare(b[1].label))
+      .forEach(([value, location]) => {
+        const owner = isAdmin()
+          ? profiles.find(profile => profile.user_id === location.ownerId)?.email || location.ownerId
+          : '';
+        els.filterLocation.add(new Option(owner ? `${location.label} (${owner})` : location.label, value));
+      });
+    els.filterLocation.value = locations.has(selectedLocation) ? selectedLocation : '';
+    const locationFilter = els.filterLocation.value;
+    const scopedTools = tools.filter(tool =>
+      (!locationFilter || JSON.stringify([tool.userId, tool.location]) === locationFilter) &&
+      (!isAdmin() || ownerFilter === 'all' || tool.userId === ownerFilter)
+    );
 
-    const total = tools.length;
-    const active = tools.filter(t => t.status === 'active').length;
-    const flagged = tools.filter(t => ['missing', 'service', 'damaged'].includes(t.status)).length;
+    const total = scopedTools.length;
+    const active = scopedTools.filter(t => t.status === 'active').length;
+    const flagged = scopedTools.filter(t => ['missing', 'service', 'damaged'].includes(t.status)).length;
 
     els.statTotal.textContent = total;
     els.statActive.textContent = active;
     els.statFlagged.textContent = flagged;
 
-    const filtered = tools.filter(t => {
+    const filtered = scopedTools.filter(t => {
       if (statusFilter !== 'all' && t.status !== statusFilter) return false;
       if (catFilter !== 'all' && t.category !== catFilter) return false;
-      if (isAdmin() && ownerFilter !== 'all' && t.userId !== ownerFilter) return false;
       if (!q) return true;
       return [t.name, t.category, t.serial, t.location, t.notes]
         .some(v => (v || '').toLowerCase().includes(q));
     });
 
     if (!filtered.length) {
-      els.toolList.innerHTML = '<div class="empty">No matching tools logged yet. Use the form above to add your first tool.</div>';
+      els.toolList.innerHTML = '<div class="empty">No tools match the selected location and filters.</div>';
       return;
     }
 
@@ -2003,7 +2032,7 @@
     els.expandedPhotoStatus.textContent = '';
   });
 
-  [els.searchInput, els.filterStatus, els.filterCategory, els.filterOwner].forEach(el => {
+  [els.searchInput, els.filterLocation, els.filterStatus, els.filterCategory, els.filterOwner].forEach(el => {
     el.addEventListener('input', render);
     el.addEventListener('change', render);
   });
