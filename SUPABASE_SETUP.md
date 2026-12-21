@@ -24,7 +24,7 @@ Open **Manage job locations** to enter a job name and address and select **Save 
 
 Use **View tools by job location** above the totals to show the tools and totals for a location, or choose **All locations**. Locations match the exact text saved on the tool within its inventory; older text, manual addresses, or GPS entries remain separate options. Search, status, and category filters affect the tool list but not the totals.
 
-Under **Log Tool**, select a saved job location and optionally capture a tool photo. **Save Tool** saves the photo with the tool, which appears on its tool card. Previously saved location photos remain available under **Previously saved location photos** when their location is selected; they are deleted automatically if that location is deleted. Run the current `supabase/schema.sql` in the SQL Editor to create the private `job_location_photos` table if needed.
+Under **Log Tool**, use **Take photo + AI Scan** to capture an optional tool photo. The photo saves with the tool; automatic scanning requires a Gemini API key in Settings. Previously saved location photos remain available under **Previously saved location photos** when their location is selected; they are deleted automatically if that location is deleted. Run the current `supabase/schema.sql` in the SQL Editor to create the private `job_location_photos` table if needed.
 
 Existing accepted memberships in `public.shared_inventory_members` continue to grant shared inventory access. Sharing controls are not displayed in the app.
 

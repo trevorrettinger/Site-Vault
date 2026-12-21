@@ -523,7 +523,11 @@
             <input id="toolSerial" type="text" placeholder="Scan photo or type serial" style="flex:1;" />
             <button type="button" id="scanSerialBtn" title="Take a photo and extract tool details using Gemini">Take photo + AI Scan</button>
           </div>
-          <span class="status-msg" id="scanStatus"></span>
+          <input id="toolPhoto" type="file" accept="image/*" capture="environment" aria-label="Tool photo" hidden />
+          <small class="photo-help">The photo is saved with the tool. AI scanning requires a Gemini key in Settings.</small>
+          <span class="status-msg" id="scanStatus" role="status" aria-live="polite"></span>
+          <img id="photoPreview" class="photo-preview" alt="Tool preview" />
+          <div class="photo-actions"><button type="button" id="removePhotoBtn" hidden>Remove photo</button></div>
         </div>
         <div class="field">
           <label for="jobLocationSelect">Saved job location</label>
@@ -537,16 +541,6 @@
           </div>
           <small class="photo-help">GPS + Address looks up your approximate current address using your Google Maps key in Settings. Review the result before saving. Mobile data charges may apply; lookups are billed to the Google Cloud project for your key.</small>
           <span class="status-msg" id="gpsStatus" role="status" aria-live="polite"></span>
-        </div>
-        <div class="field">
-          <label for="toolPhoto">Tool photo</label>
-          <input id="toolPhoto" type="file" accept="image/*" capture="environment" hidden />
-          <div class="photo-actions">
-            <button type="button" class="primary" id="takePhotoBtn">Take or choose tool photo</button>
-            <button type="button" id="removePhotoBtn" hidden>Remove photo</button>
-          </div>
-          <small class="photo-help">The photo is saved with the tool. With a Gemini key configured, AI Scan fills in the tool details from the photo.</small>
-          <img id="photoPreview" class="photo-preview" alt="Tool preview" />
         </div>
       </div>
       <div class="field" style="margin-top:12px;">
@@ -706,7 +700,6 @@
     toolSerial: document.getElementById('toolSerial'),
     toolLocation: document.getElementById('toolLocation'),
     toolPhoto: document.getElementById('toolPhoto'),
-    takePhotoBtn: document.getElementById('takePhotoBtn'),
     removePhotoBtn: document.getElementById('removePhotoBtn'),
     photoPreview: document.getElementById('photoPreview'),
     toolNotes: document.getElementById('toolNotes'),
@@ -1636,7 +1629,6 @@
     }
   });
 
-  els.takePhotoBtn.addEventListener('click', () => els.toolPhoto.click());
   els.removePhotoBtn.addEventListener('click', () => {
     toolPhotoVersion++;
     toolPhotoPreparing = false;
@@ -1761,10 +1753,6 @@
   }
 
   els.scanSerialBtn.addEventListener('click', () => {
-    if (!(localStorage.getItem(API_KEY_STORAGE) || '').trim()) {
-      els.scanStatus.textContent = 'Add a Gemini API key in Settings before using Take photo + AI Scan.';
-      return;
-    }
     els.toolPhoto.click();
   });
 
