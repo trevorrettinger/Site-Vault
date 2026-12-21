@@ -454,6 +454,21 @@
     </form>
     <div id="jobLocationMessage" class="admin-message" role="status" aria-live="polite"></div>
     <div id="jobLocationList" class="admin-users"></div>
+    <h3 style="margin-top:18px;">Photos for a job location</h3>
+    <p class="photo-help">Choose the saved job location, take a photo, then save it to that location. These are separate from tool photos.</p>
+    <div class="field" style="margin-top:16px;">
+      <label for="jobLocationPhotoLocation">Job location for photos</label>
+      <select id="jobLocationPhotoLocation"><option value="">Choose a saved job location</option></select>
+      <label for="jobLocationPhotoInput">Jobsite photo</label>
+      <input id="jobLocationPhotoInput" type="file" accept="image/*" capture="environment" hidden />
+      <div class="photo-actions">
+        <button type="button" class="primary" id="takeJobLocationPhotoBtn">Take or choose photo</button>
+        <button type="button" class="primary" id="saveJobLocationPhotoBtn" disabled>Save photo to location</button>
+      </div>
+      <img id="jobLocationPhotoPreview" class="photo-preview" alt="Jobsite photo preview" />
+      <span id="jobLocationPhotoStatus" class="status-msg" role="status" aria-live="polite"></span>
+      <div id="jobLocationPhotos" class="admin-users"></div>
+    </div>
   </section>
   <section class="stats" aria-label="Inventory summary">
     <div class="stat-card">
@@ -647,6 +662,13 @@
     jobLocationMessage: document.getElementById('jobLocationMessage'),
     jobLocationList: document.getElementById('jobLocationList'),
     jobLocationSelect: document.getElementById('jobLocationSelect'),
+    jobLocationPhotoLocation: document.getElementById('jobLocationPhotoLocation'),
+    jobLocationPhotoInput: document.getElementById('jobLocationPhotoInput'),
+    takeJobLocationPhotoBtn: document.getElementById('takeJobLocationPhotoBtn'),
+    saveJobLocationPhotoBtn: document.getElementById('saveJobLocationPhotoBtn'),
+    jobLocationPhotoPreview: document.getElementById('jobLocationPhotoPreview'),
+    jobLocationPhotoStatus: document.getElementById('jobLocationPhotoStatus'),
+    jobLocationPhotos: document.getElementById('jobLocationPhotos'),
     adminPanel: document.getElementById('adminPanel'),
     adminInviteForm: document.getElementById('adminInviteForm'),
     inviteEmail: document.getElementById('inviteEmail'),
@@ -711,7 +733,10 @@
   let currentUser = null;
   let sharedOwnerId = null;
   let jobLocations = [];
+  let jobLocationPhotos = [];
+  let pendingJobLocationPhoto = '';
   let locationLoadVersion = 0;
+  let jobLocationPhotoLoadVersion = 0;
   let locationUpdateVersion = 0;
   let shareStateReady = false;
   let isSignUpMode = false;
@@ -970,6 +995,14 @@
   function renderJobLocations() {
     els.jobLocationSelect.replaceChildren(new Option('Choose a saved location', ''));
     jobLocations.forEach(location => els.jobLocationSelect.add(new Option(formatJobLocation(location), location.id)));
+    const galleryLocationId = els.jobLocationPhotoLocation.value;
+    els.jobLocationPhotoLocation.replaceChildren(new Option('Choose a saved job location', ''));
+    jobLocations.forEach(location => els.jobLocationPhotoLocation.add(
+      new Option(formatJobLocation(location), location.id)
+    ));
+    els.jobLocationPhotoLocation.value = jobLocations.some(location => location.id === galleryLocationId)
+      ? galleryLocationId : '';
+    renderJobLocationPhotos();
     const selected = jobLocations.find(location => formatJobLocation(location) === els.toolLocation.value);
     els.jobLocationSelect.value = selected?.id || '';
     els.jobLocationList.innerHTML = jobLocations.length
@@ -984,6 +1017,45 @@
       : '<div class="meta">No saved job locations yet.</div>';
   }
 
+  function renderJobLocationPhotos() {
+    els.jobLocationPhotos.innerHTML = jobLocationPhotos.length
+      ? jobLocationPhotos.map(photo => {
+          const validPhoto = typeof photo.photo === 'string'
+            && /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/i.test(photo.photo);
+          if (!validPhoto) return '';
+          return `<div class="admin-user">
+            <button type="button" class="location-gallery-photo tool-photo-button" data-photo-id="${escapeHtml(photo.id)}" aria-label="Expand jobsite photo">
+              <img class="tool-thumb" src="${photo.photo}" alt="Jobsite photo" />
+            </button>
+            <button type="button" class="danger delete-location-photo-btn" data-photo-id="${escapeHtml(photo.id)}">Delete photo</button>
+          </div>`;
+        }).join('')
+      : '<div class="meta">No photos saved for this job location yet.</div>';
+  }
+
+  async function loadJobLocationPhotos() {
+    const version = ++jobLocationPhotoLoadVersion;
+    const locationId = els.jobLocationPhotoLocation.value;
+    jobLocationPhotos = [];
+    renderJobLocationPhotos();
+    if (!locationId || !shareStateReady) return;
+    els.jobLocationPhotoStatus.textContent = 'Loading jobsite photos...';
+    try {
+      const { data, error } = await supabaseClient.from('job_location_photos')
+        .select('id, user_id, photo, created_at')
+        .eq('location_id', locationId)
+        .order('created_at', { ascending: false });
+      if (error) throw error;
+      if (version !== jobLocationPhotoLoadVersion || els.jobLocationPhotoLocation.value !== locationId) return;
+      jobLocationPhotos = data;
+      renderJobLocationPhotos();
+      els.jobLocationPhotoStatus.textContent = '';
+    } catch (error) {
+      if (version !== jobLocationPhotoLoadVersion) return;
+      els.jobLocationPhotoStatus.textContent = `Could not load jobsite photos: ${error.message}`;
+    }
+  }
+
   async function loadJobLocations() {
     if (!currentUser || !shareStateReady) return;
     const version = ++locationLoadVersion;
@@ -995,11 +1067,12 @@
     showLocationMessage('');
     try {
       const { data, error } = await supabaseClient.from('job_locations')
-        .select('id, name, address').eq('user_id', ownerId).order('name');
+        .select('id, user_id, name, address').eq('user_id', ownerId).order('name');
       if (error) throw error;
       if (version !== locationLoadVersion) return;
       jobLocations = data;
       renderJobLocations();
+      await loadJobLocationPhotos();
     } catch (error) {
       if (version !== locationLoadVersion) return;
       showLocationMessage(`Could not load job locations: ${error.message}`, 'error');
@@ -1199,8 +1272,16 @@
       sharedOwnerId = null;
       shareStateReady = false;
       jobLocations = [];
+      jobLocationPhotos = [];
+      pendingJobLocationPhoto = '';
+      jobLocationPhotoLoadVersion++;
       locationLoadVersion++;
       renderJobLocations();
+      els.jobLocationPhotoInput.value = '';
+      els.jobLocationPhotoPreview.removeAttribute('src');
+      els.jobLocationPhotoPreview.style.display = 'none';
+      els.saveJobLocationPhotoBtn.disabled = true;
+      els.jobLocationPhotoStatus.textContent = '';
       els.jobLocationName.value = '';
       els.jobLocationAddress.value = '';
       showLocationMessage('');
@@ -1306,6 +1387,11 @@
       els.jobLocationName.value = '';
       els.jobLocationAddress.value = '';
       await loadJobLocations();
+      const savedLocation = jobLocations.find(item => item.name === name && item.address === address);
+      if (savedLocation) {
+        els.jobLocationPhotoLocation.value = savedLocation.id;
+        await loadJobLocationPhotos();
+      }
     } catch (error) {
       showLocationMessage(`Could not add job location: ${error.message}`, 'error');
     } finally {
@@ -1341,6 +1427,91 @@
     } catch (error) {
       showLocationMessage(`Could not ${edit ? 'edit' : 'delete'} job location: ${error.message}`, 'error');
       button.disabled = false;
+    }
+  });
+
+  els.jobLocationPhotoLocation.addEventListener('change', () => {
+    pendingJobLocationPhoto = '';
+    els.jobLocationPhotoInput.value = '';
+    els.jobLocationPhotoPreview.removeAttribute('src');
+    els.jobLocationPhotoPreview.style.display = 'none';
+    els.saveJobLocationPhotoBtn.disabled = true;
+    els.jobLocationPhotoStatus.textContent = '';
+    loadJobLocationPhotos();
+  });
+  els.takeJobLocationPhotoBtn.addEventListener('click', () => {
+    if (!els.jobLocationPhotoLocation.value) {
+      els.jobLocationPhotoStatus.textContent = 'Choose a saved job location first.';
+      return;
+    }
+    els.jobLocationPhotoInput.click();
+  });
+  els.jobLocationPhotoInput.addEventListener('change', async () => {
+    const file = els.jobLocationPhotoInput.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      els.jobLocationPhotoStatus.textContent = 'Choose an image file.';
+      els.jobLocationPhotoInput.value = '';
+      return;
+    }
+    try {
+      pendingJobLocationPhoto = await resizeImageToDataUrl(file);
+      els.jobLocationPhotoPreview.src = pendingJobLocationPhoto;
+      els.jobLocationPhotoPreview.style.display = 'block';
+      els.saveJobLocationPhotoBtn.disabled = false;
+      els.jobLocationPhotoStatus.textContent = 'Photo ready. Save it to this job location.';
+    } catch (error) {
+      pendingJobLocationPhoto = '';
+      els.saveJobLocationPhotoBtn.disabled = true;
+      els.jobLocationPhotoStatus.textContent = `Could not prepare photo: ${error.message}`;
+    }
+  });
+  els.saveJobLocationPhotoBtn.addEventListener('click', async () => {
+    const location = jobLocations.find(item => item.id === els.jobLocationPhotoLocation.value);
+    if (!location || !pendingJobLocationPhoto) {
+      els.jobLocationPhotoStatus.textContent = 'Choose a saved job location and photo first.';
+      return;
+    }
+    els.saveJobLocationPhotoBtn.disabled = true;
+    els.jobLocationPhotoStatus.textContent = 'Saving photo...';
+    try {
+      const { error } = await supabaseClient.from('job_location_photos')
+        .insert({ location_id: location.id, user_id: location.user_id, photo: pendingJobLocationPhoto });
+      if (error) throw error;
+      pendingJobLocationPhoto = '';
+      els.jobLocationPhotoInput.value = '';
+      els.jobLocationPhotoPreview.removeAttribute('src');
+      els.jobLocationPhotoPreview.style.display = 'none';
+      await loadJobLocationPhotos();
+      els.jobLocationPhotoStatus.textContent = 'Photo saved to this job location.';
+    } catch (error) {
+      els.jobLocationPhotoStatus.textContent = `Could not save photo: ${error.message}`;
+      els.saveJobLocationPhotoBtn.disabled = false;
+    }
+  });
+  els.jobLocationPhotos.addEventListener('click', async event => {
+    const photoButton = event.target.closest('.location-gallery-photo');
+    if (photoButton) {
+      const photo = jobLocationPhotos.find(item => item.id === photoButton.dataset.photoId);
+      if (!photo) return;
+      els.expandedToolPhoto.src = photo.photo;
+      els.expandedToolPhoto.alt = 'Jobsite photo';
+      els.photoDialog.showModal();
+      return;
+    }
+    const deleteButton = event.target.closest('.delete-location-photo-btn');
+    if (!deleteButton) return;
+    const photo = jobLocationPhotos.find(item => item.id === deleteButton.dataset.photoId);
+    if (!photo || !window.confirm('Delete this jobsite photo?')) return;
+    deleteButton.disabled = true;
+    try {
+      const { error } = await supabaseClient.from('job_location_photos')
+        .delete().eq('id', photo.id).eq('user_id', photo.user_id).select('id').single();
+      if (error) throw error;
+      await loadJobLocationPhotos();
+    } catch (error) {
+      els.jobLocationPhotoStatus.textContent = `Could not delete photo: ${error.message}`;
+      deleteButton.disabled = false;
     }
   });
 

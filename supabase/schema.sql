@@ -93,9 +93,24 @@ create table if not exists public.job_locations (
 
 alter table public.job_locations add column if not exists address text not null default '';
 
+create table if not exists public.job_location_photos (
+  id uuid primary key default gen_random_uuid(),
+  location_id uuid not null references public.job_locations (id) on delete cascade,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  photo text not null,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists job_location_photos_location_created_at_idx
+  on public.job_location_photos (location_id, created_at desc);
+
 alter table public.job_locations enable row level security;
 revoke all on table public.job_locations from anon;
 grant select, insert, update, delete on table public.job_locations to authenticated;
+
+alter table public.job_location_photos enable row level security;
+revoke all on table public.job_location_photos from anon;
+grant select, insert, update, delete on table public.job_location_photos to authenticated;
 
 drop policy if exists "Users and shared members manage job locations" on public.job_locations;
 create policy "Users and shared members manage job locations"
@@ -121,6 +136,44 @@ create policy "Users and shared members manage job locations"
     )
   );
 
+drop policy if exists "Users and shared members manage job location photos" on public.job_location_photos;
+create policy "Users and shared members manage job location photos"
+  on public.job_location_photos for all to authenticated
+  using (
+    exists (
+      select 1 from public.job_locations l
+      where l.id = job_location_photos.location_id
+        and l.user_id = job_location_photos.user_id
+    )
+    and (
+      job_location_photos.user_id = (select auth.uid())
+      or (select auth.jwt() -> 'app_metadata' ->> 'role') = 'admin'
+      or exists (
+        select 1 from public.shared_inventory_members m
+        where m.owner_user_id = job_location_photos.user_id
+          and m.member_user_id = (select auth.uid())
+          and m.accepted_at is not null
+      )
+    )
+  )
+  with check (
+    exists (
+      select 1 from public.job_locations l
+      where l.id = job_location_photos.location_id
+        and l.user_id = job_location_photos.user_id
+    )
+    and (
+      job_location_photos.user_id = (select auth.uid())
+      or (select auth.jwt() -> 'app_metadata' ->> 'role') = 'admin'
+      or exists (
+        select 1 from public.shared_inventory_members m
+        where m.owner_user_id = job_location_photos.user_id
+          and m.member_user_id = (select auth.uid())
+          and m.accepted_at is not null
+      )
+    )
+  );
+
 create or replace function public.prevent_inventory_owner_change()
 returns trigger language plpgsql set search_path = ''
 as $$
@@ -138,6 +191,9 @@ create trigger prevent_inventory_owner_change before update of user_id on public
   for each row execute function public.prevent_inventory_owner_change();
 drop trigger if exists prevent_inventory_owner_change on public.job_locations;
 create trigger prevent_inventory_owner_change before update of user_id on public.job_locations
+  for each row execute function public.prevent_inventory_owner_change();
+drop trigger if exists prevent_inventory_owner_change on public.job_location_photos;
+create trigger prevent_inventory_owner_change before update of user_id on public.job_location_photos
   for each row execute function public.prevent_inventory_owner_change();
 
 create or replace function public.share_inventory(member_email text)
