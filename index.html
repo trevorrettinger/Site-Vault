@@ -454,21 +454,6 @@
     </form>
     <div id="jobLocationMessage" class="admin-message" role="status" aria-live="polite"></div>
     <div id="jobLocationList" class="admin-users"></div>
-    <h3 style="margin-top:18px;">Photos for a job location</h3>
-    <p class="photo-help">Choose the saved job location, take a photo, then save it to that location. These are separate from tool photos.</p>
-    <div class="field" style="margin-top:16px;">
-      <label for="jobLocationPhotoLocation">Job location for photos</label>
-      <select id="jobLocationPhotoLocation"><option value="">Choose a saved job location</option></select>
-      <label for="jobLocationPhotoInput">Jobsite photo</label>
-      <input id="jobLocationPhotoInput" type="file" accept="image/*" capture="environment" hidden />
-      <div class="photo-actions">
-        <button type="button" class="primary" id="takeJobLocationPhotoBtn">Take or choose photo</button>
-        <button type="button" class="primary" id="saveJobLocationPhotoBtn" disabled>Save photo to location</button>
-      </div>
-      <img id="jobLocationPhotoPreview" class="photo-preview" alt="Jobsite photo preview" />
-      <span id="jobLocationPhotoStatus" class="status-msg" role="status" aria-live="polite"></span>
-      <div id="jobLocationPhotos" class="admin-users"></div>
-    </div>
   </section>
   <section class="stats" aria-label="Inventory summary">
     <div class="stat-card">
@@ -540,9 +525,10 @@
           <span class="status-msg" id="gpsStatus" role="status" aria-live="polite"></span>
         </div>
         <div class="field">
+          <label for="toolPhoto">Tool photo</label>
           <input id="toolPhoto" type="file" accept="image/*" capture="environment" hidden />
           <div class="photo-actions">
-            <button type="button" class="primary" id="takePhotoBtn">Take or choose photo</button>
+            <button type="button" class="primary" id="takePhotoBtn">Take or choose tool photo</button>
             <button type="button" id="removePhotoBtn" hidden>Remove photo</button>
           </div>
           <small class="photo-help">The photo is saved with the tool. With a Gemini key configured, AI Scan fills in the tool details from the photo.</small>
@@ -559,6 +545,20 @@
         <button type="button" id="clearFormBtn">Clear</button>
       </div>
     </form>
+    <h3 style="margin-top:18px;">Jobsite photos</h3>
+    <p class="photo-help">Choose a saved location, then add photos to it separately from the tool photo.</p>
+    <div class="field" style="margin-top:12px;">
+      <label for="jobLocationPhotoLocation">Job location for photos</label>
+      <select id="jobLocationPhotoLocation"><option value="">Choose a saved job location</option></select>
+      <input id="jobLocationPhotoInput" type="file" accept="image/*" capture="environment" aria-label="Jobsite photo" hidden />
+      <div class="photo-actions">
+        <button type="button" class="primary" id="takeJobLocationPhotoBtn">Take or choose jobsite photo</button>
+        <button type="button" class="primary" id="saveJobLocationPhotoBtn" disabled>Save photo to location</button>
+      </div>
+      <img id="jobLocationPhotoPreview" class="photo-preview" alt="Jobsite photo preview" />
+      <span id="jobLocationPhotoStatus" class="status-msg" role="status" aria-live="polite"></span>
+      <div id="jobLocationPhotos" class="admin-users"></div>
+    </div>
   </section>
 
   <section class="toolbar" aria-label="Filter tools">
