@@ -158,6 +158,8 @@
     margin-bottom: 16px;
   }
   .card h2 { font-size: 16px; margin-bottom: 12px; }
+  .location-menu summary { cursor: pointer; font-size: 16px; font-weight: 700; }
+  .location-menu[open] summary { margin-bottom: 12px; }
   .form-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
@@ -442,8 +444,8 @@
 </section>
 
 <main>
-  <section class="card" aria-labelledby="jobLocationsHeading">
-    <h2 id="jobLocationsHeading">Manage job locations</h2>
+  <details class="card location-menu">
+    <summary>Manage job locations</summary>
     <p class="photo-help">Add a name and address for each jobsite. Editing or removing a saved location does not change existing tools.</p>
     <form id="jobLocationForm" class="row-actions" novalidate>
       <label for="jobLocationName">Job name</label>
@@ -454,7 +456,7 @@
     </form>
     <div id="jobLocationMessage" class="admin-message" role="status" aria-live="polite"></div>
     <div id="jobLocationList" class="admin-users"></div>
-  </section>
+  </details>
   <section class="stats" aria-label="Inventory summary">
     <div class="stat-card">
       <div class="num" id="statTotal">0</div>
