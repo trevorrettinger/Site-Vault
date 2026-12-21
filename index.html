@@ -425,6 +425,21 @@
     <button id="dismissImportBtn" type="button">Not now</button>
   </div>
 </section>
+<section id="sharingPanel" class="card admin-panel" aria-label="Shared inventory">
+  <h2>Share inventory</h2>
+  <p id="sharingDescription">Share with someone who has their own confirmed account.</p>
+  <form id="shareInviteForm" class="form-grid">
+    <div class="field">
+      <label for="shareEmail">Share with email</label>
+      <input id="shareEmail" type="email" autocomplete="email" required />
+    </div>
+    <div class="field" style="justify-content:flex-end;">
+      <button id="shareInviteBtn" type="submit" class="primary">Share inventory</button>
+    </div>
+  </form>
+  <div id="sharingMessage" class="admin-message" role="status" aria-live="polite"></div>
+  <div id="sharedMembers" class="admin-users"></div>
+</section>
 <section id="adminPanel" class="card admin-panel" aria-label="Administration" hidden>
   <h2>Administration</h2>
   <p>Invite users or remove accounts and their inventory.</p>
@@ -442,6 +457,19 @@
 </section>
 
 <main>
+  <section class="card" aria-labelledby="jobLocationsHeading">
+    <h2 id="jobLocationsHeading">Manage job locations</h2>
+    <p class="photo-help">Add a name and address for each jobsite. Editing or removing a saved location does not change existing tools.</p>
+    <form id="jobLocationForm" class="row-actions">
+      <label for="jobLocationName">Job name</label>
+      <input id="jobLocationName" type="text" required maxlength="200" />
+      <label for="jobLocationAddress">Jobsite address</label>
+      <input id="jobLocationAddress" type="text" required maxlength="500" autocomplete="street-address" />
+      <button type="submit" class="primary" id="addJobLocationBtn">Add location</button>
+    </form>
+    <div id="jobLocationMessage" class="admin-message" role="status" aria-live="polite"></div>
+    <div id="jobLocationList" class="admin-users"></div>
+  </section>
   <section class="stats" aria-label="Inventory summary">
     <div class="stat-card">
       <div class="num" id="statTotal">0</div>
@@ -461,6 +489,7 @@
     <h2 id="formHeading">Log Tool</h2>
     <form id="toolForm">
       <input type="hidden" id="editId" />
+      <input type="hidden" id="editOwnerId" />
       <div class="form-grid">
         <div class="field">
           <label for="toolName">Tool Name / Model *</label>
@@ -498,6 +527,8 @@
           <span class="status-msg" id="scanStatus"></span>
         </div>
         <div class="field">
+          <label for="jobLocationSelect">Saved job location</label>
+          <select id="jobLocationSelect"><option value="">Choose a saved location</option></select>
           <label for="toolLocation">Jobsite / GPS Location</label>
           <div style="display:flex; gap:6px;">
             <input id="toolLocation" type="text" placeholder="Site address or coordinates" style="flex:1;" />
@@ -624,6 +655,20 @@
     appMessage: document.getElementById('appMessage'),
     userLabel: document.getElementById('userLabel'),
     signOutBtn: document.getElementById('signOutBtn'),
+    sharingPanel: document.getElementById('sharingPanel'),
+    sharingDescription: document.getElementById('sharingDescription'),
+    shareInviteForm: document.getElementById('shareInviteForm'),
+    shareEmail: document.getElementById('shareEmail'),
+    shareInviteBtn: document.getElementById('shareInviteBtn'),
+    sharingMessage: document.getElementById('sharingMessage'),
+    sharedMembers: document.getElementById('sharedMembers'),
+    jobLocationForm: document.getElementById('jobLocationForm'),
+    jobLocationName: document.getElementById('jobLocationName'),
+    jobLocationAddress: document.getElementById('jobLocationAddress'),
+    addJobLocationBtn: document.getElementById('addJobLocationBtn'),
+    jobLocationMessage: document.getElementById('jobLocationMessage'),
+    jobLocationList: document.getElementById('jobLocationList'),
+    jobLocationSelect: document.getElementById('jobLocationSelect'),
     adminPanel: document.getElementById('adminPanel'),
     adminInviteForm: document.getElementById('adminInviteForm'),
     inviteEmail: document.getElementById('inviteEmail'),
@@ -636,6 +681,7 @@
     dismissImportBtn: document.getElementById('dismissImportBtn'),
     toolForm: document.getElementById('toolForm'),
     editId: document.getElementById('editId'),
+    editOwnerId: document.getElementById('editOwnerId'),
     formHeading: document.getElementById('formHeading'),
     saveToolBtn: document.getElementById('saveToolBtn'),
     cancelEditBtn: document.getElementById('cancelEditBtn'),
@@ -685,6 +731,14 @@
   let tools = [];
   let profiles = [];
   let currentUser = null;
+  let sharedOwnerId = null;
+  let sharedOwnerEmail = '';
+  let sharedMembers = [];
+  let pendingShares = [];
+  let jobLocations = [];
+  let locationLoadVersion = 0;
+  let locationUpdateVersion = 0;
+  let shareStateReady = false;
   let isSignUpMode = false;
   let currentPhotoDataUrl = '';
   let photoRemoved = false;
@@ -851,6 +905,81 @@
     els.adminMessage.hidden = !message;
   }
 
+  function showSharingMessage(message, kind = '') {
+    els.sharingMessage.textContent = message;
+    els.sharingMessage.className = `admin-message${kind ? ` ${kind}` : ''}`;
+    els.sharingMessage.hidden = !message;
+  }
+
+  async function loadShareState() {
+    const [ownedResult, membershipResult] = await Promise.all([
+      supabaseClient.from('shared_inventory_members')
+        .select('member_user_id, accepted_at')
+        .eq('owner_user_id', currentUser.id),
+      supabaseClient.from('shared_inventory_members')
+        .select('owner_user_id, accepted_at')
+        .eq('member_user_id', currentUser.id)
+    ]);
+    if (ownedResult.error) throw ownedResult.error;
+    if (membershipResult.error) throw membershipResult.error;
+
+    sharedOwnerId = membershipResult.data.find(member => member.accepted_at)?.owner_user_id || null;
+    const profileIds = [
+      ...ownedResult.data.map(member => member.member_user_id),
+      ...membershipResult.data.map(member => member.owner_user_id)
+    ];
+    const profileResult = profileIds.length
+      ? await supabaseClient.from('profiles').select('user_id, email').in('user_id', profileIds)
+      : { data: [], error: null };
+    if (profileResult.error) throw profileResult.error;
+
+    const profileById = new Map(profileResult.data.map(profile => [profile.user_id, profile]));
+    sharedMembers = ownedResult.data.map(member => ({
+      user_id: member.member_user_id,
+      email: profileById.get(member.member_user_id)?.email || 'Invited account',
+      accepted: Boolean(member.accepted_at)
+    }));
+    pendingShares = membershipResult.data.filter(member => !member.accepted_at).map(member => ({
+      user_id: member.owner_user_id,
+      email: profileById.get(member.owner_user_id)?.email || 'another account'
+    }));
+    sharedOwnerEmail = sharedOwnerId
+      ? profileById.get(sharedOwnerId)?.email || 'another account'
+      : '';
+    renderSharingPanel();
+  }
+
+  function renderSharingPanel() {
+    const isSharedMember = Boolean(sharedOwnerId);
+    els.sharingDescription.textContent = isSharedMember
+      ? `You have full access to ${sharedOwnerEmail}'s shared inventory. Changes to tools and jobsite locations are visible to both accounts.`
+      : 'Share with a person who has created and confirmed their own account. They can add, edit, and delete shared tools and locations.';
+    els.shareInviteForm.hidden = isSharedMember;
+
+    const entries = [];
+    if (isSharedMember) {
+      entries.push(`<div class="admin-user"><span>Shared inventory from ${escapeHtml(sharedOwnerEmail)}</span><strong>Full access</strong></div>`);
+    }
+    if (sharedMembers.length) {
+      entries.push(...sharedMembers.map(member => `
+        <div class="admin-user">
+          <span>${escapeHtml(member.email)}${member.accepted ? '' : ' (pending)'}</span>
+          <button type="button" class="danger revoke-share-btn" data-member-id="${escapeHtml(member.user_id)}">Remove access</button>
+        </div>
+      `));
+    }
+    entries.push(...pendingShares.map(share => `
+      <div class="admin-user">
+        <span>${escapeHtml(share.email)} invited you to share an inventory</span>
+        <span>
+          <button type="button" class="accept-share-btn" data-owner-id="${escapeHtml(share.user_id)}">Accept</button>
+          <button type="button" class="decline-share-btn" data-owner-id="${escapeHtml(share.user_id)}">Decline</button>
+        </span>
+      </div>`));
+    if (!entries.length) entries.push('<div class="meta">No other accounts have access yet.</div>');
+    els.sharedMembers.innerHTML = entries.join('');
+  }
+
   function populateOwnerSelectors() {
     const filterValue = els.filterOwner.value || 'all';
     const ownerValue = els.toolOwner.value || currentUser.id;
@@ -914,6 +1043,66 @@
     render();
   }
 
+  function locationOwnerId() {
+    if (isAdmin()) return els.toolOwner.value || currentUser.id;
+    const editing = tools.find(tool => tool.id === els.editId.value && tool.userId === els.editOwnerId.value);
+    return editing?.userId || sharedOwnerId || currentUser.id;
+  }
+
+  function showLocationMessage(message, kind = '') {
+    els.jobLocationMessage.textContent = message;
+    els.jobLocationMessage.className = `admin-message${kind ? ` ${kind}` : ''}`;
+    els.jobLocationMessage.hidden = !message;
+  }
+
+  function formatJobLocation(location) {
+    return location.address ? `${location.name} — ${location.address}` : location.name;
+  }
+
+  function renderJobLocations() {
+    els.jobLocationSelect.replaceChildren(new Option('Choose a saved location', ''));
+    jobLocations.forEach(location => els.jobLocationSelect.add(new Option(formatJobLocation(location), location.id)));
+    const selected = jobLocations.find(location => formatJobLocation(location) === els.toolLocation.value);
+    els.jobLocationSelect.value = selected?.id || '';
+    els.jobLocationList.innerHTML = jobLocations.length
+      ? jobLocations.map(location => `
+          <div class="admin-user">
+            <span>${escapeHtml(formatJobLocation(location))}</span>
+            <span>
+              <button type="button" class="edit-location-btn" data-location-id="${escapeHtml(location.id)}">Edit</button>
+              <button type="button" class="danger delete-location-btn" data-location-id="${escapeHtml(location.id)}">Delete</button>
+            </span>
+          </div>`).join('')
+      : '<div class="meta">No saved job locations yet.</div>';
+  }
+
+  async function loadJobLocations() {
+    if (!currentUser || !shareStateReady) return;
+    const version = ++locationLoadVersion;
+    const ownerId = locationOwnerId();
+    jobLocations = [];
+    renderJobLocations();
+    els.addJobLocationBtn.disabled = true;
+    els.jobLocationSelect.disabled = true;
+    showLocationMessage('');
+    try {
+      const { data, error } = await supabaseClient.from('job_locations')
+        .select('id, name, address').eq('user_id', ownerId).order('name');
+      if (error) throw error;
+      if (version !== locationLoadVersion) return;
+      jobLocations = data;
+      renderJobLocations();
+    } catch (error) {
+      if (version !== locationLoadVersion) return;
+      showLocationMessage(`Could not load job locations: ${error.message}`, 'error');
+    } finally {
+      if (version === locationLoadVersion) {
+        els.addJobLocationBtn.disabled = false;
+        els.jobLocationSelect.disabled = false;
+      }
+    }
+  }
+
   async function saveCloudTool(tool) {
     const { data, error } = await supabaseClient
       .from('tools')
@@ -946,6 +1135,12 @@
 
   async function enterApp(user) {
     currentUser = user;
+    shareStateReady = false;
+    locationLoadVersion++;
+    els.shareInviteBtn.disabled = true;
+    els.saveToolBtn.disabled = true;
+    els.addJobLocationBtn.disabled = true;
+    els.jobLocationSelect.disabled = true;
     els.authView.hidden = true;
     els.appShell.hidden = false;
     els.userLabel.textContent = user.email || '';
@@ -957,7 +1152,27 @@
     try {
       if (admin) await loadAdminProfiles();
       else profiles = [];
+      try {
+        await loadShareState();
+      } catch (error) {
+        sharedOwnerId = null;
+        sharedOwnerEmail = '';
+        sharedMembers = [];
+        pendingShares = [];
+        els.sharingDescription.textContent = 'Sharing status is unavailable. Saving is disabled until it can be loaded.';
+        els.sharedMembers.replaceChildren();
+        els.shareInviteBtn.disabled = true;
+        els.saveToolBtn.disabled = true;
+        els.addJobLocationBtn.disabled = true;
+        showSharingMessage(`Could not load sharing settings: ${error.message}. Run the updated Supabase schema, then reload.`, 'error');
+        throw error;
+      }
+      shareStateReady = true;
+      if (admin && sharedOwnerId) els.toolOwner.value = sharedOwnerId;
+      els.shareInviteBtn.disabled = false;
       await loadCloudTools();
+      els.saveToolBtn.disabled = false;
+      await loadJobLocations();
       try {
         const localTools = readLegacyTools();
         if (tools.length === 0 && localTools.length > 0) {
@@ -971,9 +1186,14 @@
         showMessage(els.appMessage, `Could not inspect locally saved tools: ${error.message}`, 'error');
       }
     } catch (error) {
+      shareStateReady = false;
+      els.shareInviteBtn.disabled = true;
+      els.saveToolBtn.disabled = true;
+      els.addJobLocationBtn.disabled = true;
+      els.jobLocationSelect.disabled = true;
       els.localImportPanel.hidden = true;
       renderLoadError(error);
-      showMessage(els.appMessage, 'Check that the Supabase tools table and row-level security policies have been created.', 'error');
+      showMessage(els.appMessage, `Could not load inventory: ${error.message}`, 'error');
     }
   }
 
@@ -1078,6 +1298,19 @@
       currentUser = null;
       tools = [];
       profiles = [];
+      sharedOwnerId = null;
+      sharedOwnerEmail = '';
+      sharedMembers = [];
+      pendingShares = [];
+      shareStateReady = false;
+      jobLocations = [];
+      locationLoadVersion++;
+      renderJobLocations();
+      els.shareEmail.value = '';
+      els.jobLocationName.value = '';
+      els.jobLocationAddress.value = '';
+      showSharingMessage('');
+      showLocationMessage('');
       els.appShell.hidden = true;
       els.authView.hidden = false;
       els.adminPanel.hidden = true;
@@ -1144,6 +1377,140 @@
       showAdminMessage(`Could not invite account: ${error.message}`);
     } finally {
       els.inviteUserBtn.disabled = false;
+    }
+  });
+
+  els.shareInviteForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    const email = els.shareEmail.value.trim();
+    els.shareInviteBtn.disabled = true;
+    showSharingMessage('');
+    try {
+      const { error } = await supabaseClient.rpc('share_inventory', { member_email: email });
+      if (error) throw error;
+      els.shareEmail.value = '';
+      await loadShareState();
+      showSharingMessage(`Sharing request created for ${email}. They can accept it in the app after signing in.`, 'success');
+    } catch (error) {
+      showSharingMessage(`Could not share inventory: ${error.message}`, 'error');
+    } finally {
+      els.shareInviteBtn.disabled = false;
+    }
+  });
+
+  els.sharedMembers.addEventListener('click', async event => {
+    const responseButton = event.target.closest('.accept-share-btn, .decline-share-btn');
+    if (responseButton) {
+      const accept = responseButton.classList.contains('accept-share-btn');
+      if (accept && !window.confirm('Accept this invitation? New tools will be saved to the shared inventory, and both accounts can change shared tools and locations.')) return;
+      responseButton.disabled = true;
+      try {
+        const { error } = await supabaseClient.rpc('respond_inventory_share', {
+          owner_id: responseButton.dataset.ownerId, accept_share: accept
+        });
+        if (error) throw error;
+        if (accept) {
+          shareStateReady = false;
+          resetForm();
+          await enterApp(currentUser);
+          if (!shareStateReady) return;
+        } else {
+          await loadShareState();
+        }
+        showSharingMessage(accept ? 'Invitation accepted.' : 'Invitation declined.', 'success');
+      } catch (error) {
+        showSharingMessage(`Could not respond to invitation: ${error.message}`, 'error');
+        responseButton.disabled = false;
+      }
+      return;
+    }
+    const button = event.target.closest('.revoke-share-btn');
+    if (!button) return;
+    const member = sharedMembers.find(item => item.user_id === button.dataset.memberId);
+    if (!member || !window.confirm(`Remove ${member.email}'s access to your shared tools and locations?`)) return;
+
+    button.disabled = true;
+    showSharingMessage('');
+    try {
+      const { error } = await supabaseClient.rpc('revoke_inventory_share', { member_id: member.user_id });
+      if (error) throw error;
+      await loadShareState();
+      await loadCloudTools();
+      showSharingMessage(`${member.email}'s access was removed.`, 'success');
+    } catch (error) {
+      showSharingMessage(`Could not remove access: ${error.message}`, 'error');
+      button.disabled = false;
+    }
+  });
+
+  els.jobLocationSelect.addEventListener('change', () => {
+    const location = jobLocations.find(item => item.id === els.jobLocationSelect.value);
+    if (location) {
+      locationUpdateVersion++;
+      els.toolLocation.value = formatJobLocation(location);
+      gpsAddressResolved = false;
+      els.gpsStatus.textContent = '';
+    }
+  });
+  els.toolLocation.addEventListener('input', () => {
+    locationUpdateVersion++;
+    const location = jobLocations.find(item => formatJobLocation(item) === els.toolLocation.value);
+    els.jobLocationSelect.value = location?.id || '';
+  });
+  els.toolOwner.addEventListener('change', () => loadJobLocations());
+
+  els.jobLocationForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (!shareStateReady) return;
+    const name = els.jobLocationName.value.trim();
+    const address = els.jobLocationAddress.value.trim();
+    if (!name || !address) {
+      showLocationMessage('Enter a job name and address.', 'error');
+      return;
+    }
+    els.addJobLocationBtn.disabled = true;
+    try {
+      const { error } = await supabaseClient.from('job_locations')
+        .insert({ user_id: locationOwnerId(), name, address });
+      if (error) throw error;
+      els.jobLocationName.value = '';
+      els.jobLocationAddress.value = '';
+      await loadJobLocations();
+    } catch (error) {
+      showLocationMessage(`Could not add job location: ${error.message}`, 'error');
+    } finally {
+      els.addJobLocationBtn.disabled = false;
+    }
+  });
+
+  els.jobLocationList.addEventListener('click', async event => {
+    const button = event.target.closest('button[data-location-id]');
+    if (!button) return;
+    const location = jobLocations.find(item => item.id === button.dataset.locationId);
+    if (!location) return;
+    const edit = button.classList.contains('edit-location-btn');
+    let name;
+    let address;
+    if (edit) {
+      name = window.prompt('Job name:', location.name);
+      if (name === null) return;
+      address = window.prompt('Jobsite address:', location.address || '');
+      if (address === null) return;
+      if (!name.trim() || !address.trim() || name.trim().length > 200 || address.trim().length > 500) {
+        showLocationMessage('Enter a job name (up to 200 characters) and address (up to 500 characters).', 'error');
+        return;
+      }
+    } else if (!window.confirm(`Delete "${location.name}" from saved locations? Existing tools will keep their location.`)) return;
+    button.disabled = true;
+    try {
+      const query = supabaseClient.from('job_locations');
+      const { error } = await (edit ? query.update({ name: name.trim(), address: address.trim() }) : query.delete())
+        .eq('id', location.id).eq('user_id', locationOwnerId()).select('id').single();
+      if (error) throw error;
+      await loadJobLocations();
+    } catch (error) {
+      showLocationMessage(`Could not ${edit ? 'edit' : 'delete'} job location: ${error.message}`, 'error');
+      button.disabled = false;
     }
   });
 
@@ -1243,27 +1610,33 @@
       els.gpsStatus.textContent = 'Geolocation not supported on this device.';
       return;
     }
+    const requestVersion = ++locationUpdateVersion;
     gpsAddressResolved = false;
     els.gpsStatus.textContent = 'Getting GPS...';
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
+        if (requestVersion !== locationUpdateVersion) return;
         const latitude = pos.coords.latitude;
         const longitude = pos.coords.longitude;
         const lat = latitude.toFixed(6);
         const lon = longitude.toFixed(6);
         const acc = Math.round(pos.coords.accuracy);
         els.toolLocation.value = `${lat}, ${lon}`;
+        els.jobLocationSelect.value = '';
         els.gpsStatus.textContent = `GPS locked (±${acc}m). Looking up address...`;
         try {
           const address = await reverseGeocode(latitude, longitude);
+          if (requestVersion !== locationUpdateVersion) return;
           els.toolLocation.value = `${address} (${lat}, ${lon})`;
           gpsAddressResolved = true;
           els.gpsStatus.textContent = `Approximate address found (GPS accuracy ±${acc}m). Review it, then tap Save Tool.`;
         } catch (error) {
+          if (requestVersion !== locationUpdateVersion) return;
           els.gpsStatus.textContent = `${error.message} Coordinates were kept.`;
         }
       },
       (err) => {
+        if (requestVersion !== locationUpdateVersion) return;
         els.gpsStatus.textContent = `GPS error: ${err.message}`;
       },
       { enableHighAccuracy: true, timeout: 10000 }
@@ -1347,9 +1720,11 @@
   });
 
   function resetForm() {
+    locationUpdateVersion++;
     els.toolForm.reset();
-    if (currentUser) els.toolOwner.value = currentUser.id;
+    if (currentUser) els.toolOwner.value = sharedOwnerId || currentUser.id;
     els.editId.value = '';
+    els.editOwnerId.value = '';
     els.formHeading.textContent = 'Log Tool';
     els.saveToolBtn.textContent = 'Save Tool';
     els.cancelEditBtn.style.display = 'none';
@@ -1362,6 +1737,7 @@
     els.removePhotoBtn.hidden = true;
     els.gpsStatus.textContent = '';
     els.scanStatus.textContent = '';
+    if (currentUser) loadJobLocations();
   }
 
   els.clearFormBtn.addEventListener('click', resetForm);
@@ -1373,11 +1749,19 @@
     if (!name) return;
 
     const existingId = els.editId.value;
-    const existingItem = existingId ? tools.find(t => t.id === existingId) : null;
+    const existingItem = existingId
+      ? tools.find(t => t.id === existingId && t.userId === els.editOwnerId.value)
+      : null;
+    if (existingId && !existingItem) {
+      showMessage(els.appMessage, 'This tool is no longer available. Reload the inventory before editing.', 'error');
+      return;
+    }
 
     const record = {
       id: existingId || ('tool_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7)),
-      userId: isAdmin() ? (els.toolOwner.value || existingItem?.userId || currentUser.id) : currentUser.id,
+      userId: isAdmin()
+        ? (els.toolOwner.value || existingItem?.userId || currentUser.id)
+        : (existingItem?.userId || sharedOwnerId || currentUser.id),
       name,
       category: els.toolCategory.value,
       status: els.toolStatus.value,
@@ -1392,7 +1776,7 @@
     try {
       const savedTool = await saveCloudTool(record);
       if (existingItem) {
-        tools = tools.map(t => (t.id === existingId ? savedTool : t));
+        tools = tools.map(t => (t.id === existingId && t.userId === existingItem.userId ? savedTool : t));
       } else {
         tools.unshift(savedTool);
       }
@@ -1449,7 +1833,7 @@
         ? profiles.find(profile => profile.user_id === t.userId)?.email
         : '';
       return `
-        <article class="tool-item" data-id="${escapeHtml(t.id)}">
+        <article class="tool-item" data-id="${escapeHtml(t.id)}" data-owner-id="${escapeHtml(t.userId)}">
           ${thumb}
           <div>
             <div class="tool-title">
@@ -1459,8 +1843,8 @@
             <div class="meta">
               ${escapeHtml(t.category)}
               ${t.serial ? `&bull; S/N: <code>${escapeHtml(t.serial)}</code>` : ''}
-              ${t.location ? `&bull; Loc: <code>${escapeHtml(t.location)}</code>` : ''}
             </div>
+            ${t.location ? `<div class="meta">Location / address: <code>${escapeHtml(t.location)}</code></div>` : ''}
             ${t.notes ? `<div class="meta">${escapeHtml(t.notes)}</div>` : ''}
             <div class="meta">Updated: ${escapeHtml(when)}</div>
             ${ownerEmail ? `<div class="tool-owner">Owner: ${escapeHtml(ownerEmail)}</div>` : ''}
@@ -1478,7 +1862,8 @@
     const card = e.target.closest('.tool-item');
     if (!card) return;
     const id = card.getAttribute('data-id');
-    const item = tools.find(t => t.id === id);
+    const ownerId = card.getAttribute('data-owner-id');
+    const item = tools.find(t => t.id === id && t.userId === ownerId);
     if (!item) return;
 
     const photoButton = e.target.closest('.tool-photo-button');
@@ -1490,9 +1875,9 @@
       const deleteButton = e.target;
       deleteButton.disabled = true;
       try {
-        const { error } = await supabaseClient.from('tools').delete().eq('id', id).eq('user_id', item.userId);
+        const { error } = await supabaseClient.from('tools').delete().eq('id', id).eq('user_id', item.userId).select('id').single();
         if (error) throw error;
-        tools = tools.filter(t => t.id !== id);
+        tools = tools.filter(t => t.id !== id || t.userId !== ownerId);
         render();
         showMessage(els.appMessage, 'Tool deleted.', 'success');
       } catch (error) {
@@ -1501,6 +1886,7 @@
       }
     } else if (e.target.classList.contains('edit-btn')) {
       els.editId.value = item.id;
+      els.editOwnerId.value = item.userId;
       els.formHeading.textContent = 'Edit Tool';
       els.saveToolBtn.textContent = 'Update Tool';
       els.cancelEditBtn.style.display = 'inline-flex';
@@ -1511,6 +1897,7 @@
       els.toolLocation.value = item.location || '';
       els.toolNotes.value = item.notes || '';
       if (isAdmin()) els.toolOwner.value = item.userId || currentUser.id;
+      loadJobLocations();
       currentPhotoDataUrl = item.photo || '';
       photoRemoved = false;
       if (currentPhotoDataUrl) {
