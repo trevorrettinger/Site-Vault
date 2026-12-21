@@ -22,6 +22,6 @@ To update an existing installation, run the current `supabase/schema.sql` again 
 
 Use **Manage job locations** to add, edit, or delete job names and addresses, then select one in the tool form. The name and address appear in the dropdown and on the tool card. Manual entry and GPS remain available. Locations are stored as text on each tool, so editing or deleting a saved location does not change existing tools. Older saved locations without an address can be edited to add one. Administrators manage locations for the inventory selected in the tool form.
 
-The owner can restore sharing through **Share inventory** using a confirmed account email. The invited account accepts the request in the app; after acceptance, existing tools and saved locations in `public.shared_inventory_members` become visible to both accounts. The owner can revoke access at any time.
+Existing accepted memberships in `public.shared_inventory_members` continue to grant shared inventory access. Sharing controls are not displayed in the app.
 
 The schema grants access to a user's own rows, accepted shared inventory rows, or, for admins, all rows. Admin account invitations and deletions go through the Edge Function, which validates the signed-in user's trusted admin claim. Removing an account also deletes that account's inventory.
